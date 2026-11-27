@@ -130,7 +130,7 @@ export function Dialogs({
     case 'prysm-address':
       title = 'Prysm address';
       description =
-        'The address you open Prysm’s web portal with on your computer, such as 192.168.1.20.';
+        'Enter the address of Prysm’s web portal, such as 192.168.1.20.';
       content = (
         <AddressForm
           address={tv.draft.prysm_address}

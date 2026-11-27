@@ -253,7 +253,7 @@ export function useTvService(service: TvService, active: boolean) {
     if (!problemOf(asked)) return;
     if (asked.flavor === 'slim') return void (await service.setEnabled(true));
     if (asked.target === 'unknown') return;
-    if (modeRoute(now).via === 'portal') await service.setTarget('off');
+    if (modeRoute(now) === 'portal') await service.setTarget('off');
     await service.setTarget(asked.target);
   }
 
@@ -274,13 +274,8 @@ export function useTvService(service: TvService, active: boolean) {
     say,
     /** Apply `patch` to the preferences now; only a failure is reported (an older notice is cleared). */
     set: (patch: Edits) => run(() => sendPreferences(patch), '', NOT_SAVED),
-    /** Slim package: capture on or off. */
-    enable: (enabled: boolean) =>
-      run(
-        () => service.setEnabled(enabled),
-        '',
-        enabled ? 'Couldn’t start.' : 'Couldn’t stop.',
-      ),
+    startStreaming: () =>
+      run(() => service.setEnabled(true), '', 'Couldn’t start TV streaming.'),
     /** Full package: what the service asks, tried again ({@link answer}). */
     retry: () => run(answer, '', 'Couldn’t start.'),
     /** Full package: a lighting mode, where it goes to the service (see `modeRoute`). */

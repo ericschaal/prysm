@@ -3,20 +3,14 @@
  * the situations they share and the button's actions.
  */
 import type { LightingSituation, OutputIssue } from '@prysm/application-client';
-import {
-  isCapturing,
-  type Asked,
-  type Fix,
-  type State,
-} from '@prysm/webos-platform';
+import { type Asked, type Fix, type State } from '@prysm/webos-platform';
 
 /**
  * The primary button is about the service on this TV only; what the lights
  * do is chosen with the lighting modes. Full package: set up, or try again
- * after a failure, else no button. Slim: capture on or off.
+ * after a failure, else no button. Slim can also ask for the receiver address.
  */
-export type PrimaryAction =
-  'none' | 'setup' | 'retry' | 'disable' | 'address' | 'enable';
+export type PrimaryAction = 'none' | 'setup' | 'retry' | 'address';
 
 /** What the TV UI knows from the portal that drives the lights. */
 export interface PortalFacts {
@@ -38,16 +32,12 @@ export interface PortalFacts {
 export type FullState = Extract<State, { flavor: 'full' }>;
 export type SlimState = Extract<State, { flavor: 'slim' }>;
 
-/** The primary button: what it does, as `buttons` labels it. */
-export type Button =
-  'none' | 'wait' | 'setup' | 'retry' | 'stop' | 'address' | 'start';
-
 /**
  * What the button can do about what the service asks: try again (full: the
  * target again; slim: capture stopped and started), set up the service, or
  * nothing that could help.
  */
-export type Remedy = Extract<Button, 'retry' | 'setup' | 'none'>;
+export type Remedy = Extract<PrimaryAction, 'retry' | 'setup' | 'none'>;
 
 /** Keyed by every fix, so the compiler keeps them in step. */
 const fixRemedies: Record<Fix, Remedy> = {
@@ -69,9 +59,3 @@ export const remedyOf = (asked: Asked): Remedy =>
  */
 export const noLights = (portal: PortalFacts | null) =>
   !!portal && !portal.lights;
-
-/** Frames flow from an awake TV with video. */
-export const ready = (state: State) =>
-  isCapturing(state) &&
-  state.power === 'active' &&
-  state.video !== 'unavailable';

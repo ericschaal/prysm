@@ -256,9 +256,23 @@ export function useRemoteNavigation({
     }
   });
   useEffect(() => {
+    function focusPressedButton(event: globalThis.MouseEvent) {
+      if (event.defaultPrevented || event.button !== 0) return;
+      const button = (event.target as Element | null)?.closest?.('button');
+      if (!usable(button)) return;
+      if (!root.current?.contains(button) && !modal.current?.contains(button))
+        return;
+      event.preventDefault();
+      automatic.current = null;
+      button.focus();
+    }
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, []);
+    document.addEventListener('mousedown', focusPressedButton);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', focusPressedButton);
+    };
+  }, [root]);
 
   return {
     dialog,

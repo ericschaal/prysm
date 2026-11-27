@@ -267,9 +267,9 @@ macOS) and Firefox on a macOS runner every night and on demand.
 ### TV app
 
 `frontend/e2e-tv/` is a separate Playwright project for the TV app of both
-packages: Chromium only, 1920 × 1080, against the in-memory demo
-(`testkit/tv-demo.tsx`) that Vite serves on loopback. It needs no
-`prysm-headless` and no build. It drives the app only with remote keys
+packages. It runs against the in-memory demo (`testkit/tv-demo.tsx`) that Vite
+serves on loopback. Pointer tests cover Chromium and WebKit. The remote suite
+runs at 1920 × 1080 in Chromium. It drives the app with remote keys
 (arrows, OK as Enter, Back as keyCode 461) and checks what jsdom cannot: after
 every key one control has focus, visible, inside the viewport and the 5 %
 safe area of `tv.css`, with a focus ring; arrows reach every enabled control

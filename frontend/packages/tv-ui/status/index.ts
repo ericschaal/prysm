@@ -3,7 +3,7 @@ import type { Link } from '../service';
 import { linkCopy, type Copy } from './copy';
 import { fullStatus } from './full';
 import type { PortalFacts } from './situation';
-import { slimButton, slimStatus } from './slim';
+import { slimStatus } from './slim';
 
 export function cardCopy(
   link: Link,
@@ -18,7 +18,7 @@ export function cardCopy(
     case 'lost': {
       const { state } = link;
       if (state.flavor === 'full') return fullStatus(state, portal);
-      return { ...slimStatus(state, portal), button: slimButton(state, draft) };
+      return slimStatus(state, draft, portal);
     }
   }
 }

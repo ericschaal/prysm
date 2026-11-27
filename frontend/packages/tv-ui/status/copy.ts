@@ -3,21 +3,16 @@
  * button's labels.
  */
 import { outputIssueHeadline } from '@prysm/application-client';
-import {
-  isEnabled,
-  type Asked,
-  type Flavor,
-  type State,
-} from '@prysm/webos-platform';
-import type { Button, PrimaryAction } from './situation';
+import { type Asked, type Flavor, type State } from '@prysm/webos-platform';
+import type { PrimaryAction } from './situation';
 
 /** The status card's words, without its button. */
 export interface Copy {
   title: string;
   description: string;
   attention: boolean;
-  button?: Button;
-  setupLights?: boolean;
+  button?: PrimaryAction;
+  setup?: 'service' | 'lights';
 }
 
 /** Before a state: waiting for the service's first reply, or no service. */
@@ -25,13 +20,13 @@ export const linkCopy: Record<'connecting' | 'missing', Copy> = {
   connecting: {
     title: 'Connecting…',
     description: 'Checking Prysm on this TV.',
-    button: 'wait',
     attention: false,
   },
   missing: {
     title: 'Prysm needs setting up',
     description: 'Set up its service on this TV to start.',
     button: 'setup',
+    setup: 'service',
     attention: true,
   },
 };
@@ -53,7 +48,7 @@ export function problemCopy(asked: Asked, title: string, flavor: Flavor): Copy {
     );
   switch (asked.fix) {
     case 'try_again':
-      return warning(title, 'Something went wrong. Try again to restart it.');
+      return warning(title, '');
     case 'change_settings':
       return warning(
         title,
@@ -76,17 +71,12 @@ export function problemCopy(asked: Asked, title: string, flavor: Flavor): Copy {
   }
 }
 
-/** The primary button's label and what it does. */
-export const buttons: Record<Button, { label: string; action: PrimaryAction }> =
-  {
-    none: { label: '', action: 'none' },
-    wait: { label: 'Please wait…', action: 'none' },
-    setup: { label: 'Set up service', action: 'setup' },
-    retry: { label: 'Try again', action: 'retry' },
-    stop: { label: 'Stop capture', action: 'disable' },
-    address: { label: 'Add Prysm address', action: 'address' },
-    start: { label: 'Start capture', action: 'enable' },
-  };
+export const actionLabels: Record<PrimaryAction, string> = {
+  none: '',
+  setup: 'Set up service',
+  retry: 'Try again',
+  address: 'Add Prysm address',
+};
 
 const captureName: Record<Flavor, string> = {
   full: 'Screen sync',
@@ -100,22 +90,22 @@ export function refusedVideo(flavor: Flavor): Copy {
   );
 }
 
-export const setupLights = {
+export const setupLights: Copy = {
   ...warning(
     'Set up your lights',
     'You add them from your phone, in the web portal.',
   ),
-  setupLights: true,
+  setup: 'lights',
 };
 export const updating = note('Updating…', 'Update this app if this stays.');
 
-export function tvCopy(state: State): Copy | null {
+export function tvCopy(state: State, usesPicture: boolean): Copy | null {
   if (state.unreadable !== undefined)
     return warning(
       'Couldn’t read settings',
       'Change a setting below to save new ones.',
     );
-  if (!isEnabled(state)) return null;
+  if (!usesPicture) return null;
   if (state.power !== 'active')
     return note(
       state.power === 'screen_saver' ? 'Screen saver is on' : 'TV is asleep',

@@ -241,6 +241,8 @@ export interface FakeSupervisorOptions {
   offline?: boolean;
   /** Reply after this many milliseconds (default: next microtask). */
   delayMs?: number;
+  onTarget?: (target: LightingTarget) => void;
+  rememberedMode?: () => Exclude<LightingTarget, 'off'>;
 }
 
 export interface LunaCall {
@@ -292,6 +294,7 @@ export function fakeTvSupervisor(options: FakeSupervisorOptions) {
    * asking.
    */
   function reconcile(answered: boolean) {
+    if (facts.worker.phase === 'stopping') return;
     if (answered) facts.problem = null;
     else if (facts.worker.phase === 'asking') return;
     const awake = facts.power === 'active' || facts.power === 'screen_saver';
@@ -390,9 +393,11 @@ export function fakeTvSupervisor(options: FakeSupervisorOptions) {
           return;
         }
         if (payload.target === 'remembered') {
-          if (facts.target === 'off') facts.target = 'effects';
+          if (facts.target === 'off')
+            facts.target = options.rememberedMode?.() ?? 'effects';
         } else facts.target = payload.target as LightingTarget;
         reconcile(true);
+        options.onTarget?.(facts.target);
         respond(reply(state()));
         later(() => publish());
         return;

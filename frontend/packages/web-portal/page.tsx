@@ -1,3 +1,4 @@
+import { PrismMark } from '@prysm/application-react/icons';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useChrome, useNav, usePortal } from './portal-context';
 import type { Place } from './routes';
@@ -19,18 +20,7 @@ function Header({ settingsLink }: { settingsLink: boolean }) {
   return (
     <header className="portal-header">
       <span className="brand">
-        <svg
-          className="brand-mark"
-          viewBox="0 0 32 32"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path className="brand-prism" d="M16 4 28.5 26.5h-25Z" />
-          <path
-            className="brand-ray"
-            d="M16 4l3.6 22.5M3.5 26.5 18.2 15 28.5 26.5"
-          />
-        </svg>
+        <PrismMark />
         prysm<span aria-hidden="true">.</span>
       </span>
       <span className="header-end">

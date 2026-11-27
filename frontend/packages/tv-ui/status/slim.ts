@@ -9,7 +9,6 @@ import type { SavedPreferences } from '../preferences';
 import {
   noLights,
   remedyOf,
-  type Button,
   type PortalFacts,
   type SlimState,
 } from './situation';
@@ -24,12 +23,52 @@ import {
   type Copy,
 } from './copy';
 
-export function slimStatus(state: SlimState, portal: PortalFacts | null): Copy {
+function idleStatus(lighting: PortalFacts['lighting']): Copy | null {
+  if (lighting?.kind === 'off')
+    return lighting.failure ? warning('Lights off', '') : note('Off', '');
+  if (lighting?.kind === 'effects') return note('On', '');
+  if (lighting?.kind === 'unanswered')
+    return warning('Can’t reach the lights', '');
+  if (!lighting || !('target' in lighting) || lighting.target !== 'effects')
+    return null;
+  switch (lighting.kind) {
+    case 'starting':
+      return note('On', '');
+    case 'failed':
+      return warning('WLED effects stopped', '');
+  }
+}
+
+export function slimStatus(
+  state: SlimState,
+  draft: SavedPreferences,
+  portal: PortalFacts | null,
+): Copy {
   const phase = state.worker.phase;
   const problem = problemOf(state);
-  if (phase === 'stopping' && !problem)
-    return note('Stopping capture…', 'This takes a moment.');
-  if (problem) return problemCopy(problem.asked, 'Capture stopped', 'slim');
+  const lighting = portal?.lighting;
+  const idle = idleStatus(lighting);
+  if (problem) {
+    const remedy = remedyOf(problem.asked);
+    if (remedy === 'setup' || !idle)
+      return {
+        ...problemCopy(problem.asked, 'Capture stopped', 'slim'),
+        button: phase === 'stopping' ? 'none' : remedy,
+      };
+  }
+  if (noLights(portal) && state.preferences.prysm_address) return setupLights;
+  if (phase === 'unknown') return updating;
+  const tv = tvCopy(state, state.enabled && !idle);
+  if (tv) return tv;
+  if (!state.preferences.prysm_address)
+    return {
+      ...note('Set up this TV', 'Enter the address of Prysm’s web portal.'),
+      button:
+        phase !== 'stopping' && !state.enabled && !draft.prysm_address
+          ? 'address'
+          : 'none',
+    };
+  if (idle) return idle;
   // The running worker's own failures, as its link says them.
   const link = slimLink(state)?.state;
   if (link === 'encoder_failed')
@@ -45,25 +84,21 @@ export function slimStatus(state: SlimState, portal: PortalFacts | null): Copy {
   if (link === 'receiver_failed')
     return warning(
       'Prysm stopped receiving',
-      'Its web portal on your computer says why.',
+      'Open Prysm’s web portal for details.',
     );
-  if (noLights(portal) && state.preferences.prysm_address) return setupLights;
-  if (phase === 'unknown') return updating;
-  const tv = tvCopy(state);
-  if (tv) return tv;
-  if (!state.preferences.prysm_address)
-    return note('Set up this TV', 'Add the address of Prysm on your computer.');
-  if (!state.enabled)
-    return note('Capture off', 'Start capture to send the picture to Prysm.');
+  if (phase === 'stopping') return note('Stopping capture…', '');
+  const modeActive = lighting?.kind === 'sync' || lighting?.kind === 'starting';
+  if (!state.enabled && !modeActive)
+    return note('Capture off', 'Choose Screen sync to use this TV’s picture.');
   if (isPaused(state))
     return note(
       'Paused by Prysm',
-      'It continues when Prysm turns the lights on.',
+      'Capture resumes when Prysm requests the picture.',
     );
   if (link === 'waiting')
     return note(
       'Waiting for Prysm',
-      'Check that Prysm is running on your computer.',
+      'Check the Prysm address and that Prysm is running.',
     );
   if (link === 'capture_waiting')
     return note(
@@ -71,34 +106,7 @@ export function slimStatus(state: SlimState, portal: PortalFacts | null): Copy {
       'Capture resumes when the video signal changes.',
     );
   if (isRefused(state)) return refusedVideo('slim');
-  if (isCapturing(state))
-    return note(
-      'Sending the picture',
-      'Prysm on your computer lights up with it.',
-    );
-  return note('Starting capture…', 'Waiting for the first picture.');
-}
-
-/**
- * Slim: capture on or off (stopped and started, it also tries again), the
- * setup the service asks for, or the address it needs first (`draft`, the
- * preferences as shown). Nothing to start or stop in a phase this app
- * cannot read.
- */
-export function slimButton(state: SlimState, draft: SavedPreferences): Button {
-  const problem = problemOf(state);
-  switch (state.worker.phase) {
-    case 'unknown':
-      return 'none';
-    case 'stopping':
-      return 'wait';
-    default: {
-      // What the service asks is answered first: its setup, or the same
-      // again (another TV took the stream over, the stream failed).
-      const remedy = problem && remedyOf(problem.asked);
-      if (remedy && remedy !== 'none') return remedy;
-      if (state.enabled) return 'stop';
-      return draft.prysm_address ? 'start' : 'address';
-    }
-  }
+  if (modeActive) return note('On', '');
+  if (isCapturing(state)) return note('Sending the picture', '');
+  return note('Power unknown', '');
 }

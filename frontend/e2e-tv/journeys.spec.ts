@@ -13,7 +13,6 @@ import {
   supervisorState,
 } from './remote';
 
-const start = { full: 'light-power', slim: 'primary' } as const;
 const settingsTop = { full: 'autostart', slim: 'prysm-address' } as const;
 const statusTitle = (page: Page) => page.locator('#status-title');
 
@@ -21,7 +20,7 @@ for (const flavor of ['full', 'slim'] as const) {
   test(`${flavor}: Start with TV flips with OK and applies at once`, async ({
     page,
   }) => {
-    await openTv(page, flavor, { focus: start[flavor] });
+    await openTv(page, flavor, { focus: 'light-power' });
     await pressUntil(page, 'ArrowRight', settingsTop[flavor]);
     await pressUntil(page, 'ArrowDown', 'autostart');
     const row = page.locator('#autostart');
@@ -43,7 +42,7 @@ for (const flavor of ['full', 'slim'] as const) {
   test(`${flavor}: Down scrolls a long diagnostics log to its end and back`, async ({
     page,
   }) => {
-    await openTv(page, flavor, { focus: start[flavor] });
+    await openTv(page, flavor, { focus: 'light-power' });
     await publishLog(page, 40);
     await pressUntil(page, 'ArrowRight', settingsTop[flavor]);
     await pressUntil(page, 'ArrowDown', 'service-options');
@@ -85,34 +84,36 @@ test('full: Power resumes the last mode and Off hides mode selection', async ({
   await expect(selection).toHaveCount(0);
 
   await press(page, 'Enter');
-  await expect(statusTitle(page)).toHaveText('WLED effects on');
+  await expect(statusTitle(page)).toHaveText('On');
   expect(await lightingTarget(page)).toBe('effects');
   await expect(page.locator('#mode-effects')).toHaveAttribute(
     'aria-pressed',
     'true',
   );
 
-  await pressUntil(page, 'ArrowRight', 'mode-screen_sync');
+  await press(page, 'ArrowDown');
+  await pressUntil(page, 'ArrowLeft', 'mode-screen_sync');
   await press(page, 'Enter');
-  await expect(statusTitle(page)).toHaveText('Screen sync on');
+  await expect(statusTitle(page)).toHaveText('On');
   await expect(page.locator('#mode-screen_sync')).toHaveAttribute(
     'aria-pressed',
     'true',
   );
 
-  await pressUntil(page, 'ArrowLeft', 'light-power');
+  await press(page, 'ArrowUp');
+  await expect(power).toBeFocused();
   await press(page, 'Enter');
-  await expect(statusTitle(page)).toHaveText('Lights off');
+  await expect(statusTitle(page)).toHaveText('Off');
   expect(await lightingTarget(page)).toBe('off');
   await expect(selection).toHaveCount(0);
 
   await press(page, 'Enter');
-  await expect(statusTitle(page)).toHaveText('Screen sync on');
+  await expect(statusTitle(page)).toHaveText('On');
   expect(await lightingTarget(page)).toBe('screen_sync');
 });
 
 test('slim: the Prysm address row saves a new address', async ({ page }) => {
-  await openTv(page, 'slim', { focus: 'primary' });
+  await openTv(page, 'slim', { focus: 'light-power' });
   await pressUntil(page, 'ArrowRight', 'prysm-address');
   await press(page, 'Enter');
   const input = page.locator('#prysm-address-input');
@@ -137,11 +138,7 @@ for (const flavor of ['full', 'slim'] as const) {
   test(`${flavor}: Calibrate colours opens the calibration screen; Back leaves it`, async ({
     page,
   }) => {
-    await openTv(page, flavor, { focus: start[flavor] });
-    if (flavor === 'slim') {
-      await press(page, 'Enter');
-      await expect(page.locator('#primary')).toHaveText('Stop capture');
-    }
+    await openTv(page, flavor, { focus: 'light-power' });
     await pressUntil(page, 'ArrowRight', settingsTop[flavor]);
     const row = page.locator('#calibrate');
     await expect(row).toBeEnabled();
@@ -171,6 +168,8 @@ test('full first run: set up the service, then the lights from the phone', async
   });
   await expect(statusTitle(page)).toHaveText('Prysm needs setting up');
   await expect(page.locator('#primary')).toHaveText('Set up service');
+  await expect(page.locator('.light-panel button')).toHaveCount(1);
+  await expect(page.locator('#calibrate')).toBeDisabled();
   await press(page, 'Enter', { check: false });
   await expect(statusTitle(page)).toHaveText('Set up your lights');
   await expectFocus(page);
@@ -181,7 +180,7 @@ test('full first run: set up the service, then the lights from the phone', async
   await expect(page.locator('.modes button')).toHaveCount(0);
   await expectSizes(page);
   await addLights(page);
-  await expect(statusTitle(page)).toHaveText('Lights off');
+  await expect(statusTitle(page)).toHaveText('Off');
   await expect(page.locator('#light-power')).toHaveAttribute(
     'aria-pressed',
     'false',
@@ -220,12 +219,34 @@ test('slim first run: add the address, then the lights from the phone', async ({
   await expect(page.locator('.modes button')).toHaveCount(0);
   await expectSizes(page);
   await addLights(page);
-  await expect(statusTitle(page)).toHaveText('Capture off');
+  await expect(statusTitle(page)).toHaveText('Off');
   await expect(page.locator('#light-power')).toBeVisible();
-  await expect(page.locator('#primary')).toHaveText('Start capture');
+  await expect(page.locator('#primary')).toHaveCount(0);
   await expectFocus(page);
   expect(await supervisorState(page), 'nothing started').toMatchObject({
     flavor: 'slim',
     enabled: false,
   });
 });
+
+for (const flavor of ['full', 'slim'] as const) {
+  test(`${flavor}: Effects stays selected when the TV loses video`, async ({
+    page,
+  }) => {
+    await openTv(page, flavor, { focus: 'light-power' });
+    await press(page, 'Enter');
+    await expect(statusTitle(page)).toHaveText('On');
+    await page
+      .getByTitle('Demo: the TV supervisor state')
+      .selectOption({ label: 'TV: waiting for video' });
+    await expect
+      .poll(async () => (await supervisorState(page)).video)
+      .toBe('unavailable');
+    await expect(statusTitle(page)).toHaveText('On');
+    await expect(page.locator('#status-meta')).toHaveCount(0);
+    const selected = page
+      .getByRole('group', { name: 'Lighting mode' })
+      .locator('[aria-pressed=true]');
+    await expect(selected).toHaveText('WLED effects');
+  });
+}

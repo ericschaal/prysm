@@ -1,3 +1,4 @@
+import { PrismMark } from '@prysm/application-react/icons';
 /**
  * The TV app of both packages. The supervisor (Luna) owns capture on this TV;
  * the lights belong to a Prysm reached over HTTP: the full package's own
@@ -14,7 +15,8 @@ import {
 } from 'react';
 import {
   fullPortal,
-  isEnabled,
+  problemOf,
+  type LightingTarget,
   type Flavor,
   type State,
   type TvService,
@@ -110,7 +112,6 @@ function calibrationBlocker(
   if (!player.supported || !portal.supported) return 'Needs a newer TV';
   if (!tv) return 'Waiting for Prysm';
   if (flavor === 'slim' && !address) return 'Add the address first';
-  if (flavor === 'slim' && !isEnabled(tv)) return 'Start capture first';
   const { snapshot } = portal;
   if (!snapshot) return 'Waiting for Prysm';
   if (!snapshot.settings.capture || !snapshot.settings.output)
@@ -156,6 +157,8 @@ export function TvApp({
   // Capture, lights and the slim stream encoding are set up only in this
   // portal, never in this UI.
   const portalAddress = slim ? draft.prysm_address : ownPortal;
+  const route = modeRoute(link);
+  const lighting = snapshot ? lightingSituation(snapshot) : undefined;
   const screen = tvScreen({
     flavor,
     link,
@@ -163,7 +166,7 @@ export function TvApp({
     portal: snapshot
       ? {
           lights: !!snapshot.settings.output,
-          lighting: lightingSituation(snapshot),
+          lighting,
           control: snapshot.control,
           issue: snapshot.device.issue ?? null,
         }
@@ -199,21 +202,36 @@ export function TvApp({
         return void tv.setup();
       case 'retry':
         return void tv.retry();
-      case 'disable':
-        return void tv.enable(false);
       case 'address':
         return nav.openDialog('prysm-address');
-      case 'enable':
-        return void tv.enable(true);
     }
+  }
+
+  async function setLightingTarget(target: LightingTarget) {
+    if (
+      target === 'screen_sync' &&
+      slim &&
+      snapshot?.settings.capture?.kind === 'remote' &&
+      state?.flavor === 'slim' &&
+      !state.enabled &&
+      !problemOf(state)
+    ) {
+      if (!(await tv.startStreaming())) return false;
+    }
+    await portal.setTarget(target);
+    return true;
   }
 
   /** Screen sync on (calibration needs it), then the calibration screen. */
   async function startCalibration() {
     setStarting(true);
     try {
-      if (portal.snapshot?.target !== 'screen_sync')
-        await portal.setTarget('screen_sync');
+      if (
+        snapshot?.target !== 'screen_sync' ||
+        (state?.flavor === 'slim' && !state.enabled)
+      ) {
+        if (!(await setLightingTarget('screen_sync'))) return;
+      }
       if (pageShown()) setCalibrating(portalAddress);
     } catch (reason) {
       tv.say(
@@ -247,13 +265,9 @@ export function TvApp({
     refocusRef.current = false;
     document.getElementById('calibrate')?.focus();
   });
-  const blocker = calibrationBlocker(
-    flavor,
-    patterns,
-    portal,
-    state,
-    draft.prysm_address,
-  );
+  const blocker = screen.needsServiceSetup
+    ? 'Set up the service first'
+    : calibrationBlocker(flavor, patterns, portal, state, draft.prysm_address);
 
   // A change applies at once; while one is sent the others wait (the
   // service runs one command at a time), but nothing dims for it.
@@ -271,17 +285,10 @@ export function TvApp({
     );
   return (
     // The handlers only follow pointer and focus to support remote navigation.
-    <div
-      className={`tv${screen.ready ? ' ready' : ''}`}
-      onMouseOver={nav.onMouseOver}
-      onFocus={nav.onFocus}
-    >
+    <div className="tv" onMouseOver={nav.onMouseOver} onFocus={nav.onFocus}>
       <main id="app" ref={rootRef} aria-hidden={nav.dialog ? true : undefined}>
         <header className="header">
-          <svg className="logo" viewBox="0 0 32 32" aria-hidden="true">
-            <path d="m16 3 13 24H3L16 3Z" />
-            <path d="m16 3 4 24M3 27l15-12 11 12" />
-          </svg>
+          <PrismMark />
           <span className="brand">
             prysm<span className="brand-dot">.</span>
           </span>
@@ -289,87 +296,37 @@ export function TvApp({
         </header>
         <div className="layout">
           <div className="column" data-column="status">
-            <section
-              className={`card overview${screen.attention ? ' attention' : ''}`}
-              aria-labelledby="status-title"
+            <LightingCard
+              flavor={flavor}
+              portal={portal}
+              lighting={lighting}
+              screen={screen}
+              onPrimary={primary}
+              connecting={connecting}
+              route={route}
+              request={(target) =>
+                route === 'service' || target === 'remembered'
+                  ? tv.choose(target)
+                  : setLightingTarget(target)
+              }
             >
-              <div className="status-head" role="status" aria-live="polite">
-                <span className="status-dot" aria-hidden="true" />
-                <h1
-                  id="status-title"
-                  key={screen.mismatch ? 'mismatch' : screen.title}
-                >
-                  {screen.title}
-                </h1>
-              </div>
-              <p id="status-description" className="description">
-                {screen.description}
-              </p>
-              {/* Always a line, so the buttons never move. */}
-              <p id="status-meta" className="meta">
-                {screen.meta || '\u00a0'}
-              </p>
-              {screen.showPrimary ? (
-                <button
-                  id="primary"
-                  type="button"
-                  className="primary"
-                  disabled={screen.mismatch}
-                  aria-busy={screen.waiting || undefined}
-                  onClick={screen.waiting ? undefined : primary}
-                >
-                  {screen.label}
-                </button>
+              {setupFirst && portalAddress ? (
+                <section className="setup-lights" id="portal-address">
+                  {portalQr ? (
+                    <QrCode modules={portalQr} className="setup-qr" />
+                  ) : null}
+                  <p className="setup-text">
+                    <span className="setup-step">
+                      Scan this code with your phone.
+                    </span>
+                    <code id="portal-address-text">{shown(portalAddress)}</code>
+                    Or type this address in a browser.
+                  </p>
+                </section>
               ) : null}
-              {/* No task (full; slim in a phase this app cannot read): the
-                  button's place, kept empty. */}
-              {screen.showPrimary ? null : (
-                <div className="primary-slot" aria-hidden="true" />
-              )}
-            </section>
-            {/*
-              First run: the lights are set up in the portal, so its QR code
-              takes the place of the modes, which could not do anything yet.
-            */}
-            {setupFirst && portalAddress ? (
-              <section className="setup-lights" id="portal-address">
-                {portalQr ? (
-                  <QrCode modules={portalQr} className="setup-qr" />
-                ) : null}
-                <p className="setup-text">
-                  <span className="setup-step">
-                    Scan this code with your phone.
-                  </span>
-                  <code id="portal-address-text">{shown(portalAddress)}</code>
-                  Or type this address in a browser.
-                </p>
-              </section>
-            ) : (
-              <LightingCard
-                flavor={flavor}
-                portal={portal}
-                connecting={connecting}
-                route={modeRoute(link)}
-                choose={tv.choose}
-              />
-            )}
+            </LightingCard>
           </div>
           <div className="column" data-column="settings">
-            {screen.portalPanel ? (
-              <section
-                className={`portal-address${portalAddress ? '' : ' empty'}`}
-                id="portal-address"
-              >
-                <QrCode modules={portalQr} className="portal-qr" />
-                <p className="portal-text">
-                  <span className="section-label">Web portal</span>
-                  <code id="portal-address-text">
-                    {portalAddress ? shown(portalAddress) : '\u00a0'}
-                  </code>
-                  Scan or type it on your phone for lights, colours and more.
-                </p>
-              </section>
-            ) : null}
             <section className="settings" aria-labelledby="settings-title">
               <h2 id="settings-title" className="section-label">
                 Settings
@@ -412,6 +369,21 @@ export function TvApp({
                 />
               </div>
             </section>
+            {screen.portalPanel ? (
+              <section
+                className={`portal-address${portalAddress ? '' : ' empty'}`}
+                id="portal-address"
+              >
+                <QrCode modules={portalQr} className="portal-qr" />
+                <p className="portal-text">
+                  <span className="section-label">Web portal</span>
+                  <code id="portal-address-text">
+                    {portalAddress ? shown(portalAddress) : '\u00a0'}
+                  </code>
+                  Open on your phone to adjust your lights.
+                </p>
+              </section>
+            ) : null}
           </div>
         </div>
         <footer className="key-help">

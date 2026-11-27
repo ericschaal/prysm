@@ -102,7 +102,7 @@ const screens: Screen[] = [
       await expect(page.locator('#light-power')).toBeEnabled();
       await expect(
         page.getByRole('group', { name: 'Lighting mode' }).getByRole('button'),
-      ).toHaveCount(1);
+      ).toHaveCount(0);
       await settled(page);
       await expectFocus(page);
     },
@@ -120,14 +120,13 @@ const screens: Screen[] = [
     focus: 'service-options',
   },
   ...dialogs('full', 'light-power'),
-  { flavor: 'slim', name: 'Home, capture off', focus: 'primary' },
+  { flavor: 'slim', name: 'Home, lights off', focus: 'light-power' },
   {
     flavor: 'slim',
     name: 'Home, capture on',
-    focus: 'primary',
+    focus: 'light-power',
     reach: async (page) => {
-      await press(page, 'Enter');
-      await expect(page.locator('#primary')).toHaveText('Stop capture');
+      await startScreenSync(page);
     },
   },
   {
@@ -139,14 +138,14 @@ const screens: Screen[] = [
   {
     flavor: 'slim',
     name: 'Prysm address',
-    focus: 'primary',
+    focus: 'light-power',
     reach: async (page) => {
       await pressUntil(page, 'ArrowRight', 'prysm-address');
       await press(page, 'Enter');
       await expect(page.locator('#dialog-title')).toHaveText('Prysm address');
     },
   },
-  ...dialogs('slim', 'primary'),
+  ...dialogs('slim', 'light-power'),
 ];
 
 for (const screen of screens) {

@@ -28,7 +28,11 @@ import {
   lunaTvService,
 } from '@prysm/webos-platform';
 import { TvApp } from '@prysm/tv-ui';
-import { diagnostics } from '../packages/tv-ui/diagnostics';
+import {
+  diagnostics,
+  captureRate,
+  encodingName,
+} from '../packages/tv-ui/diagnostics';
 import {
   completePreferences,
   localPortal,
@@ -36,7 +40,7 @@ import {
   sentPreferences,
   shown,
 } from '../packages/tv-ui/preferences';
-import { captureRate, encodingName, tvScreen } from '../packages/tv-ui/screen';
+import { tvScreen } from '../packages/tv-ui/screen';
 import { initialService, serviceReducer } from '../packages/tv-ui/service';
 import { fakeApplicationPort } from '../testkit/application';
 import { fakeTvSupervisor } from '../testkit/luna';
@@ -397,7 +401,7 @@ test('values newer than the app have one reading each', () => {
   const newer = screenFor(live(readWireState(dimmed)), completePreferences({}));
   assert.deepEqual(
     [newer.title, newer.description],
-    ['Not showing screen sync', 'See Your lights for what to do.'],
+    ['Not showing screen sync', ''],
   );
   const slim = fixtures['luna/State'].find((value) => value.flavor === 'slim');
   const link = (value) =>
@@ -741,7 +745,6 @@ test('status card covers the supervisor states for both packages', () => {
     'Sending the picture',
   );
   assert.equal(title(slim({ capturing: true })), 'Sending the picture');
-  assert(screenFor(live(slim({ capturing: true })), draft()).ready);
   assert.equal(title(slim({ power: 'asleep' })), 'TV is asleep');
   assert.equal(title(slim({ power: 'screen_saver' })), 'Screen saver is on');
   assert.equal(title(slim({ video: 'unavailable' })), 'Waiting for video');
@@ -770,12 +773,7 @@ test('status card covers the supervisor states for both packages', () => {
       failedSlim.attention,
       failedSlim.label,
     ],
-    [
-      'Capture stopped',
-      'Something went wrong. Try again to restart it.',
-      true,
-      'Try again',
-    ],
+    ['Capture stopped', '', true, 'Try again'],
     'plain words: the message is for Diagnostics',
   );
   assert.doesNotMatch(failedSlim.description, /worker/);
@@ -785,7 +783,7 @@ test('status card covers the supervisor states for both packages', () => {
   );
   assert.deepEqual(
     [stopping.title, stopping.label, stopping.action],
-    ['Stopping capture…', 'Please wait…', 'none'],
+    ['Stopping capture…', '', 'none'],
   );
   // A stop that will ask says what, not that capture stops.
   const stoppingToAsk = screenFor(
@@ -799,7 +797,7 @@ test('status card covers the supervisor states for both packages', () => {
   );
   assert.deepEqual(
     [stoppingToAsk.title, stoppingToAsk.label],
-    ['Capture stopped', 'Please wait…'],
+    ['Capture stopped', ''],
   );
   const notSet = screenFor(
     live(slim({ enabled: false }, {})),
@@ -809,11 +807,8 @@ test('status card covers the supervisor states for both packages', () => {
     [notSet.title, notSet.label, notSet.action],
     ['Set up this TV', 'Add Prysm address', 'address'],
   );
-  assert.equal(
-    screenFor(live(slim({ enabled: false })), draft()).label,
-    'Start capture',
-  );
-  assert.equal(screenFor(live(slim()), draft()).label, 'Stop capture');
+  assert.equal(screenFor(live(slim({ enabled: false })), draft()).label, '');
+  assert.equal(screenFor(live(slim()), draft()).label, '');
   assert.equal(title(slim({ enabled: false })), 'Capture off');
   const full = (change = {}) =>
     tvState('full', {
@@ -824,12 +819,12 @@ test('status card covers the supervisor states for both packages', () => {
   const lightsOff = screenFor(live(full({ target: 'off' })), draft());
   assert.deepEqual(
     [lightsOff.title, lightsOff.label, lightsOff.action],
-    ['Lights off', '', 'none'],
+    ['Off', '', 'none'],
     'the lighting modes start screen sync; no second button',
   );
-  assert.equal(title(full({ capturing: true })), 'Screen sync on');
-  assert.equal(title(full({ target: 'effects' })), 'WLED effects on');
-  const pointer = 'See Your lights for what to do.';
+  assert.equal(title(full({ capturing: true })), 'On');
+  assert.equal(title(full({ target: 'effects' })), 'On');
+  const pointer = '';
   for (const [lights, heading, detail] of [
     [
       'unreachable',
@@ -860,10 +855,7 @@ test('status card covers the supervisor states for both packages', () => {
     screenFor(unreachable, draft(), syncing('off')).description,
     pointer,
   );
-  assert.equal(
-    screenFor(unreachable, draft(), syncing(null)).title,
-    'Screen sync on',
-  );
+  assert.equal(screenFor(unreachable, draft(), syncing(null)).title, 'On');
   // With the lights off or their effects, lights that don't answer are said
   // too, with the same headline: the target stays and is applied once they
   // answer. By the worker's word, then by the portal's.
@@ -902,7 +894,7 @@ test('status card covers the supervisor states for both packages', () => {
   // Any other issue the worker still says is screen sync's alone.
   assert.equal(
     screenFor(live(full({ target: 'off', lights: 'not_live' })), draft()).title,
-    'Lights off',
+    'Off',
   );
   const noFrames = screenFor(live(full({ capturing: false })), draft());
   assert.equal(
@@ -916,7 +908,7 @@ test('status card covers the supervisor states for both packages', () => {
   );
   assert.equal(noFrames.attention, false);
   // Slim: the TV refuses to share the video. Not a failure, and it ends by
-  // itself; slim keeps its usual Stop capture. (Full hears it from its
+  // itself. (Full hears it from its
   // portal.)
   const refusedSlim = screenFor(live(slim({ refused: true })), draft());
   assert.deepEqual(
@@ -930,13 +922,10 @@ test('status card covers the supervisor states for both packages', () => {
       'Video can’t be captured',
       'Capture continues when the video changes.',
       false,
-      'disable',
+      'none',
     ],
   );
-  assert.equal(
-    title(full({ capturing: false, portal: null })),
-    'Starting screen sync…',
-  );
+  assert.equal(title(full({ capturing: false, portal: null })), 'Screen sync');
   assert.equal(
     screenFor(live(full({ video: 'unavailable' })), draft()).description,
     'Choose an input or play something on the TV.',
@@ -1047,11 +1036,7 @@ test('what the service asks has its words and its button in each package', () =>
     everyAsked.map((asked) => said('full', asked)),
     [
       [reach, 'Prysm stopped trying. Check them, then try again.', 'Try again'],
-      [
-        'Screen sync stopped',
-        'Something went wrong. Try again to restart it.',
-        'Try again',
-      ],
+      ['Screen sync stopped', '', 'Try again'],
       ['Screen sync stopped', 'Change the settings in the web portal.', ''],
       [
         'Prysm needs setting up',
@@ -1078,16 +1063,8 @@ test('what the service asks has its words and its button in each package', () =>
         'Prysm stopped trying. Check Prysm, then try again.',
         'Try again',
       ],
-      [
-        'Capture stopped',
-        'Something went wrong. Try again to restart it.',
-        'Try again',
-      ],
-      [
-        'Capture stopped',
-        'Change the settings in Prysm’s web portal.',
-        'Stop capture',
-      ],
+      ['Capture stopped', '', 'Try again'],
+      ['Capture stopped', 'Change the settings in Prysm’s web portal.', ''],
       [
         'Prysm needs setting up',
         'Set up its service on this TV to start.',
@@ -1096,12 +1073,12 @@ test('what the service asks has its words and its button in each package', () =>
       [
         'Capture not supported',
         'This TV doesn’t let Prysm capture its picture.',
-        'Stop capture',
+        '',
       ],
       [
         'Restart the TV',
         'Prysm can’t capture again until the TV restarts.',
-        'Stop capture',
+        '',
       ],
     ],
   );
@@ -1110,11 +1087,7 @@ test('what the service asks has its words and its button in each package', () =>
   const off = status('full', { target: 'off', ...asking(ask('try_again')) });
   assert.deepEqual(
     [off.title, off.description, off.action],
-    [
-      'Prysm stopped',
-      'Something went wrong. Try again to restart it.',
-      'retry',
-    ],
+    ['Prysm stopped', '', 'retry'],
   );
   assert.equal(
     status('full', asking(ask('try_again'))).title,
@@ -1200,21 +1173,21 @@ test('slim encoder failures point to the portal; waits, other failures and the f
   );
   assert.deepEqual(
     [other.title, other.description],
-    ['Capture stopped', 'Something went wrong. Try again to restart it.'],
+    ['Capture stopped', ''],
     'only the structured state counts, not the text',
   );
   const paused = status(slim({ paused: true, encoding: 'h264_hardware' }));
   assert.deepEqual(
-    [paused.title, paused.attention, paused.ready],
-    ['Paused by Prysm', false, false],
+    [paused.title, paused.attention],
+    ['Paused by Prysm', false],
   );
   assert.equal(
     paused.description,
-    'It continues when Prysm turns the lights on.',
+    'Capture resumes when Prysm requests the picture.',
   );
   assert.match(
     diagnostics(slim({ paused: true })),
-    /Capturing: no, paused by Prysm \(lights off on the computer\)/,
+    /Capturing: no, paused by Prysm \(lights off\)/,
   );
   assert.match(
     diagnostics(slim({ refused: true })),
@@ -1285,11 +1258,7 @@ test('slim encoder failures point to the portal; waits, other failures and the f
       receiverFailed.description,
       receiverFailed.attention,
     ],
-    [
-      'Prysm stopped receiving',
-      'Its web portal on your computer says why.',
-      true,
-    ],
+    ['Prysm stopped receiving', 'Open Prysm’s web portal for details.', true],
   );
   const versionText = status(
     slim({
@@ -1321,7 +1290,7 @@ test('slim encoder failures point to the portal; waits, other failures and the f
   assert.match(diagnostics(slim()), /Stream encoding: none in use/);
 });
 
-test('the capture rate is shown while the worker measures it', async (t) => {
+test('Diagnostics shows the capture rate while the worker measures it', () => {
   const measured = (fps) => tvState('full', { capturing: true, fps });
   assert.equal(captureRate(measured(30)), '30 frames per second');
   assert.equal(captureRate(measured(0)), 'No frames yet');
@@ -1333,23 +1302,6 @@ test('the capture rate is shown while the worker measures it', async (t) => {
   );
   assert.match(diagnostics(measured(30)), /Capture rate: 30 frames per second/);
   assert.match(diagnostics(measured(null)), /Capture rate: not measured/);
-  const tv = await mountTv(t, {
-    supervisor: {
-      preferences: { prysm_address: 'http://192.168.1.20:8787' },
-      state: {
-        enabled: true,
-        worker: { phase: 'running' },
-        capturing: true,
-        fps: 30,
-        encoding: 'raw',
-      },
-    },
-  });
-  // A sending slim link always names its encoding.
-  assert.equal(tv.text('status-meta'), '30 frames per second · Uncompressed');
-  await act(async () => tv.supervisor.publish({ capturing: false, fps: null }));
-  await settle();
-  assert.equal(tv.text('status-meta'), '\u00a0');
 });
 
 test('preferences are completed with their defaults', () => {
@@ -1522,46 +1474,27 @@ test('the main screen: one place says a package mismatch and what shows', () => 
     });
   const sending = screen();
   assert.deepEqual(
-    [sending.title, sending.meta, sending.label, sending.showPrimary],
-    [
-      'Sending the picture',
-      '30 frames per second · Uncompressed',
-      'Stop capture',
-      true,
-    ],
+    [sending.title, sending.label, sending.action],
+    ['Sending the picture', '', 'none'],
   );
   assert.equal(sending.mismatch, false);
   assert.equal(sending.portalPanel, true);
   const missingService = screen({ link: { status: 'missing', state: slim } });
   assert.deepEqual(
-    [
-      missingService.title,
-      missingService.action,
-      missingService.ready,
-      missingService.meta,
-    ],
-    ['Prysm needs setting up', 'setup', false, sending.meta],
+    [missingService.title, missingService.action],
+    ['Prysm needs setting up', 'setup'],
   );
   const wrong = screen({ flavor: 'full' });
   assert.deepEqual(
-    [
-      wrong.title,
-      wrong.description,
-      wrong.attention,
-      wrong.mismatch,
-      wrong.meta,
-    ],
-    [
-      'Reinstall Prysm',
-      'The app and its TV service don’t match.',
-      true,
-      true,
-      '',
-    ],
+    [wrong.title, wrong.description, wrong.attention, wrong.mismatch],
+    ['Reinstall Prysm', 'The app and its TV service don’t match.', true, true],
   );
   assert.deepEqual(
-    [screen({ changing: true }).label, screen({ changing: true }).waiting],
-    ['Please wait…', true],
+    [
+      screen({ link: { status: 'missing' }, changing: true }).label,
+      screen({ changing: true }).changing,
+    ],
+    ['Set up service', true],
   );
 });
 
@@ -1589,6 +1522,8 @@ test('every state keeps the same slots, plain words and focus on a control', asy
       flavor,
       supervisor: flavor === 'slim' ? { preferences: linked } : {},
     });
+    if (flavor === 'slim')
+      await act(async () => tv.application.client.setTarget('screen_sync'));
     // Lighting (full) or capture (slim), in the package's own terms.
     const [on, off] =
       flavor === 'full'
@@ -1682,15 +1617,24 @@ test('every state keeps the same slots, plain words and focus on a control', asy
       await act(async () => tv.supervisor.publish(change));
       await settle();
       const label = `${flavor} ${name}`;
-      for (const id of [
-        'status-title',
-        'status-description',
-        'status-meta',
-        'lighting-status',
-      ])
+      if (name === 'stopping to ask') assert.equal(tv.el('light-power'), null);
+      else assert(tv.el('lighting-status'), label);
+      for (const id of ['status-title', 'status-description'])
         assert(tv.el(id), `${label}: #${id}`);
       assert(tv.text('status-title'), `${label}: a headline`);
-      assert(tv.text('status-description'), `${label}: one line of detail`);
+      if (
+        [
+          'On',
+          'Off',
+          'Power unknown',
+          'Sending the picture',
+          'Stopping capture…',
+          'Restarting Prysm…',
+        ].includes(tv.text('status-title'))
+      )
+        assert.equal(tv.text('status-description'), '');
+      else if (!tv.el('primary'))
+        assert(tv.text('status-description'), `${label}: one line of detail`);
       assert(tv.text('status-title').length <= 24, label);
       assert(tv.text('status-description').length <= 52, label);
       if (name === 'version')
@@ -1711,30 +1655,14 @@ test('every state keeps the same slots, plain words and focus on a control', asy
         active && active !== document.body && !active.disabled,
         `${label}: focus`,
       );
-      if (name === 'stopping' && flavor === 'slim') {
-        // Busy, not disabled: focus stays put and OK does nothing.
-        assert.equal(tv.el('primary').getAttribute('aria-busy'), 'true');
-        assert.equal(tv.focus(), 'primary');
-        const calls = tv.supervisor.calls.length;
-        await tv.click('primary');
-        assert.equal(tv.supervisor.calls.length, calls, 'OK does nothing');
-      }
-      if (name === 'stopping' && flavor === 'full')
+      if (name === 'stopping')
         assert(!tv.el('primary'), 'no button while the service has no task');
       if (name === 'updating') {
         assert.equal(tv.text('status-title'), 'Updating…', label);
         assert(!tv.el('primary'), `${label}: nothing to press`);
-        assert(
-          document.querySelector('.primary-slot'),
-          `${label}: the button's place is kept`,
-        );
       }
       if (name === 'back')
-        assert.equal(
-          tv.focus(),
-          flavor === 'slim' ? 'primary' : 'light-power',
-          'focus returns once it can',
-        );
+        assert.equal(tv.focus(), 'light-power', 'focus returns once it can');
     }
     await tv.unmount();
   }
@@ -1748,7 +1676,7 @@ test('remote arrows move focus through rows and columns without changing setting
       },
     },
   });
-  assert.equal(tv.focus(), 'primary');
+  assert.equal(tv.focus(), 'light-power');
   await tv.key(DOWN);
   assert.equal(
     tv.focus(),
@@ -1918,7 +1846,7 @@ test('saving a Prysm address checks that a portal answers there, and only warns'
   assert.equal(await save({}), '', 'a portal answers: nothing to report');
 });
 
-test('a Prysm address is all the slim TV needs; then Start capture', async (t) => {
+test('selecting Screen sync on slim enables the TV stream after address setup', async (t) => {
   const tv = await mountTv(t);
   await tv.click('primary');
   await tv.type('prysm-address-input', '192.168.1.20');
@@ -1927,8 +1855,13 @@ test('a Prysm address is all the slim TV needs; then Start capture', async (t) =
   // The lights and the address check both use the one address.
   assert.deepEqual([...new Set(tv.urls)], ['http://192.168.1.20:8787']);
   assert(!tv.el('receiver'), 'no second address');
-  assert.equal(tv.text('primary'), 'Start capture');
-  await tv.click('primary');
+  assert(!tv.el('primary'));
+  await tv.click('light-power');
+  assert(
+    !tv.methods().includes('setEnabled'),
+    'Effects never starts the TV stream',
+  );
+  await tv.click('mode-screen_sync');
   await settle();
   assert.deepEqual(
     tv.methods().filter((m) => m !== 'getState'),
@@ -1938,7 +1871,20 @@ test('a Prysm address is all the slim TV needs; then Start capture', async (t) =
     tv.supervisor.state().preferences.prysm_address,
     'http://192.168.1.20:8787',
   );
-  assert.equal(tv.text('primary'), 'Stop capture');
+  assert(!tv.el('primary'));
+});
+
+test('slim: a refused stream start leaves the receiver in Effects', async (t) => {
+  const tv = await mountTv(t, {
+    supervisor: { preferences: slimReady.preferences },
+  });
+  await tv.click('light-power');
+  tv.supervisor.failNext('setEnabled', 'capture unavailable');
+  await tv.click('mode-screen_sync');
+  await settle();
+  assert.match(tv.text('notice'), /Couldn’t start TV streaming/);
+  assert.equal(tv.application.snapshot().target, 'effects');
+  assert(!tv.application.calls.includes('target:screen_sync'));
 });
 
 test('a failed change keeps the saved value, says so, and never enables', async (t) => {
@@ -2084,11 +2030,11 @@ test('full: saving Start with TV adds no button that would push the lights down'
 
 test('the title follows the portal, so it agrees with the lights card', async (t) => {
   const tv = await mountTv(t, { flavor: 'full' });
-  assert.equal(tv.text('status-title'), 'Lights off');
+  assert.equal(tv.text('status-title'), 'Off');
   await act(async () => tv.application.client.setTarget('effects'));
   await settle();
   assert.equal(tv.supervisor.state().target, 'off', 'the service lags');
-  assert.equal(tv.text('status-title'), 'WLED effects on');
+  assert.equal(tv.text('status-title'), 'On');
 });
 
 test('the title and the lights card agree on what the lights do', async (t) => {
@@ -2106,10 +2052,7 @@ test('the title and the lights card agree on what the lights do', async (t) => {
   );
   await settle();
   assert.equal(tv.text('status-title'), 'Screen sync stopped');
-  assert.equal(
-    tv.text('status-description'),
-    'Something went wrong. Try again to restart it.',
-  );
+  assert.equal(tv.text('status-description'), '');
   assert.equal(tv.text('lighting-status'), 'Screen sync couldn’t start.');
   await act(async () =>
     tv.application.publish({
@@ -2127,10 +2070,10 @@ test('the title and the lights card agree on what the lights do', async (t) => {
   );
   await settle();
   assert.equal(tv.text('lighting-status'), 'Lights are off.');
-  assert.equal(tv.text('status-title'), 'Lights off');
+  assert.equal(tv.text('status-title'), 'Off');
 });
 
-test('both cards say effects start while the session still runs screen sync', async (t) => {
+test('switching to Effects keeps the headline steady and announces the change to screen readers', async (t) => {
   const tv = await mountTv(t, { flavor: 'full' });
   await act(async () =>
     tv.application.publish({
@@ -2139,7 +2082,7 @@ test('both cards say effects start while the session still runs screen sync', as
     }),
   );
   await settle();
-  assert.equal(tv.text('status-title'), 'Starting WLED effects…');
+  assert.equal(tv.text('status-title'), 'On');
   assert.equal(tv.text('lighting-status'), 'Starting WLED effects…');
 });
 
@@ -2163,7 +2106,7 @@ test('the full status follows the portal: its failure, named by mode, and a faul
   );
   assert.deepEqual(
     [failed.title, failed.description, failed.attention, failed.action],
-    ['Screen sync stopped', 'See Your lights for what to do.', true, 'none'],
+    ['Screen sync stopped', '', true, 'none'],
     'before the worker reports it, the service says nothing to do yet',
   );
   // As on a TV: the worker reports its session's failure, and the service
@@ -2225,10 +2168,7 @@ test('the full status follows the portal: its failure, named by mode, and a faul
     live(reported('try_again', { target: 'off' })),
     draft,
   );
-  assert.deepEqual(
-    [offAsked.title, offAsked.description],
-    ['Lights off', 'Something went wrong. Try again to restart it.'],
-  );
+  assert.deepEqual([offAsked.title, offAsked.description], ['Lights off', '']);
   assert.equal(screenFor(live(reported()), draft).title, 'Screen sync stopped');
   // Also when the lights themselves failed (then not said to be still on).
   assert.equal(
@@ -2364,7 +2304,11 @@ test('the full status follows the portal: its failure, named by mode, and a faul
     draft,
     facts({ target: 'screen_sync', session: { state: 'screen_sync' } }),
   );
-  assert.equal(waiting.title, 'Waiting for video', 'the TV has no frames');
+  assert.equal(
+    waiting.title,
+    'On',
+    'the session is active before the first input sample',
+  );
   // The portal says the TV refuses to share the video: said plainly, with
   // nothing to press, before the worker's own report.
   const refused = screenFor(
@@ -2391,7 +2335,7 @@ test('the full status follows the portal: its failure, named by mode, and a faul
       draft,
       facts({ target: 'effects', session: { state: 'effects' } }),
     ).title,
-    'WLED effects on',
+    'On',
   );
 });
 
@@ -2441,7 +2385,7 @@ test('a refused press is said until the lights change', async (t) => {
     }),
   );
   await settle();
-  assert.equal(tv.text('lighting-status'), 'Screen sync is running.');
+  assert.equal(tv.text('lighting-status'), 'Screen sync requested.');
   await act(async () =>
     tv.application.publish({ target: 'off', session: { state: 'stopped' } }),
   );
@@ -2456,8 +2400,8 @@ test('a service newer than the app is shown, not offered setup', async (t) => {
       state: { video: 'hdr' },
     },
   });
-  assert.equal(tv.text('status-title'), 'Capture off');
-  assert.equal(tv.text('primary'), 'Start capture');
+  assert.equal(tv.text('status-title'), 'Off');
+  assert(!tv.el('primary'));
 });
 
 test('a change asked for while another is sent follows it', async (t) => {
@@ -2559,7 +2503,7 @@ test('before the service answers, nothing flashes and focus waits', async (t) =>
       flavor === 'full' ? '192.168.1.5:8787' : '192.168.1.20:8787',
     );
     assert(!tv.el('portal-address').classList.contains('empty'), flavor);
-    assert.equal(tv.focus(), flavor === 'full' ? 'light-power' : 'primary');
+    assert.equal(tv.focus(), 'light-power');
     await tv.unmount();
   }
 });
@@ -2740,7 +2684,7 @@ test('lost subscriptions keep the last state until one opens again', async (t) =
   await act(async () => tv.supervisor.drop());
   await settle();
   // Nothing changes on screen, and OK there can never start a setup.
-  assert.equal(tv.text('status-title'), 'Capture off');
+  assert.equal(tv.text('status-title'), 'Off');
   assert(!tv.el('autostart').disabled);
   assert.equal(tv.focus(), 'autostart');
   assert.equal(
@@ -2750,7 +2694,7 @@ test('lost subscriptions keep the last state until one opens again', async (t) =
   );
   await act(async () => t.mock.timers.tick(RESUBSCRIBE_MS));
   await settle();
-  assert.equal(tv.text('status-title'), 'Capture off');
+  assert.equal(tv.text('status-title'), 'Off');
   assert.equal(tv.text('notice'), '', 'nothing was lost to report');
   // Lost again, and the next subscription fails too: the state stays.
   await act(async () => tv.supervisor.drop());
@@ -2762,11 +2706,11 @@ test('lost subscriptions keep the last state until one opens again', async (t) =
   );
   await act(async () => t.mock.timers.tick(RESUBSCRIBE_MS));
   await settle();
-  assert.equal(tv.text('status-title'), 'Capture off');
+  assert.equal(tv.text('status-title'), 'Off');
   assert.equal(tv.text('autostart-value'), 'On', 'the settings stay shown');
   await act(async () => t.mock.timers.tick(RESUBSCRIBE_MS));
   await settle();
-  assert.equal(tv.text('status-title'), 'Capture off');
+  assert.equal(tv.text('status-title'), 'Off');
   assert.equal(tv.text('notice'), '', 'nothing was lost to report');
   assert.equal(tv.supervisor.subscribers(), 1);
 });
@@ -2792,6 +2736,7 @@ test('a lost subscription then a service not set up offers setup', async (t) => 
 
 test('a waiting slim worker is described as waiting for Prysm, not as a failure', async (t) => {
   const tv = await mountTv(t, {
+    block: true,
     supervisor: {
       preferences: {
         prysm_address: 'http://192.168.1.20:8787',
@@ -2810,13 +2755,13 @@ test('a waiting slim worker is described as waiting for Prysm, not as a failure'
   assert.equal(tv.text('status-title'), 'Waiting for Prysm');
   assert.equal(
     tv.text('status-description'),
-    'Check that Prysm is running on your computer.',
+    'Check the Prysm address and that Prysm is running.',
   );
   assert.doesNotMatch(
     tv.el('app').querySelector('.overview').className,
     /attention/,
   );
-  assert.equal(tv.text('primary'), 'Stop capture');
+  assert(!tv.el('primary'));
 });
 
 test('slim lighting buttons drive the remote Prysm; leaving never turns it off', async (t) => {
@@ -2831,7 +2776,7 @@ test('slim lighting buttons drive the remote Prysm; leaving never turns it off',
   await tv.click('light-power');
   await tv.click('mode-screen_sync');
   assert.equal(tv.application.snapshot().target, 'screen_sync');
-  assert.equal(tv.text('lighting-status'), 'Screen sync is running.');
+  assert.equal(tv.text('lighting-status'), 'Screen sync requested.');
   assert(
     tv.el('lighting-status').querySelector('.visually-hidden'),
     'the chosen mode says it; the sentence is only read out',
@@ -2867,7 +2812,7 @@ test('a Prysm that refuses the TV origin says how to allow it; an unreachable on
   await settle();
   assert.equal(
     refused.text('lighting-status'),
-    'Prysm on your computer doesn’t take commands from the TV. The TV guide shows how to allow it.',
+    'Prysm doesn’t take commands from the TV. The TV guide shows how to allow it.',
   );
   assert.doesNotMatch(document.body.textContent, /--allow-origin|null/);
   assert(
@@ -2887,7 +2832,7 @@ test('a Prysm that refuses the TV origin says how to allow it; an unreachable on
   await settle();
   assert.equal(
     unreachable.text('lighting-status'),
-    'Can’t reach Prysm on your computer. Check that it’s running.',
+    'Can’t reach Prysm at the saved address. Check that it’s running.',
   );
   await unreachable.unmount();
   // The portal's own `forbidden` answer needs no probe, whatever its wording.
@@ -2942,10 +2887,15 @@ test('a remote Prysm without Remote capture is explained; an old browser gets th
       },
     },
   });
+  assert.equal(tv.text('lighting-status'), 'Lights are off.');
+  await act(async () => tv.application.client.setTarget('screen_sync'));
   assert.equal(
     tv.text('lighting-status'),
     'This Prysm uses another picture. Choose LG TV on your network in its web portal.',
   );
+  await act(async () => tv.application.client.setTarget('effects'));
+  assert.equal(tv.text('status-title'), 'On');
+  assert.equal(tv.text('lighting-status'), 'WLED effects are on.');
   await tv.unmount();
   const old = await mountTv(t, {
     supported: false,
@@ -2959,7 +2909,7 @@ test('full: the TV portal is used over loopback and its address is shown', async
   const tv = await mountTv(t, { flavor: 'full' });
   assert.deepEqual(tv.urls, ['http://127.0.0.1:8787']);
   assert.equal(tv.text('portal-address-text'), '192.168.1.5:8787');
-  assert.equal(tv.text('status-title'), 'Lights off');
+  assert.equal(tv.text('status-title'), 'Off');
   assert(!tv.el('prysm-address'), 'no slim rows');
   assert(!tv.el('capture'), 'capture is set in the portal only');
   assert(!tv.el('primary'), 'the lighting modes are the one control');
@@ -2980,6 +2930,8 @@ test('full: the TV portal is used over loopback and its address is shown', async
   });
   assert.equal(tv.text('status-title'), 'Screen sync stopped');
   assert.equal(tv.text('primary'), 'Try again');
+  assert.equal(tv.el('mode-screen_sync').getAttribute('aria-pressed'), 'false');
+  assert.equal(tv.el('mode-effects').getAttribute('aria-pressed'), 'false');
   await tv.click('primary');
   await settle();
   // Off, then the target that failed.
@@ -3022,22 +2974,17 @@ test('full: while the service asks, the modes and Try again go to it', async (t)
     assert.equal(tv.supervisor.state().worker.phase, 'running', target);
     await tv.unmount();
   }
-  // Power asks the worker to resume its remembered mode.
+  // A restart requirement can only clear when the service reports recovery.
   const tv = await mountTv(t, {
     flavor: 'full',
     supervisor: { state: asking(ask('restart_tv')) },
   });
   assert.equal(tv.text('status-title'), 'Restart the TV');
   assert(!tv.el('primary'), 'nothing to press that could help');
+  assert(tv.el('light-power').disabled);
   await tv.click('light-power');
-  await settle();
-  assert.deepEqual(
-    tv.supervisor.calls
-      .filter((call) => call.method === 'setTarget')
-      .map((call) => call.payload.target),
-    ['remembered'],
-  );
-  assert.equal(tv.supervisor.state().worker.phase, 'running');
+  assert(!tv.methods().includes('setTarget'));
+  assert.equal(tv.supervisor.state().worker.phase, 'asking');
   assert(tv.focus(), 'focus stays on a control');
 });
 
@@ -3065,6 +3012,10 @@ test('a service set up again is answered: it starts its worker again', async (t)
     const tv = await setUp(flavor);
     assert.equal(tv.text('status-title'), 'Prysm needs setting up', flavor);
     assert.equal(tv.text('primary'), 'Set up service', flavor);
+    assert.equal(tv.el('light-power'), null);
+    assert.equal(tv.el('mode-screen_sync'), null);
+    assert(tv.el('calibrate').disabled);
+    assert.equal(tv.focus(), 'primary');
     await tv.click('primary');
     await settle();
     assert(
@@ -3102,7 +3053,7 @@ test('full: the lights card says why the lights do not follow the picture', asyn
   assert(!tv.el('lighting-status').querySelector('.visually-hidden'));
   assert.match(document.querySelector('.card.lighting').className, /attention/);
   await act(async () => tv.application.publish({ device: {} }));
-  assert.equal(tv.text('lighting-status'), 'Screen sync is running.');
+  assert.equal(tv.text('lighting-status'), 'Screen sync requested.');
   assert(
     tv.el('lighting-status').querySelector('.visually-hidden'),
     'the chosen mode says it; read out only',
@@ -3145,7 +3096,7 @@ test('full: lights that don’t answer Off or their effects are said on both car
     tv.application.publish({ session: { state: 'effects' }, device: {} }),
   );
   await settle();
-  assert.equal(tv.text('status-title'), 'WLED effects on');
+  assert.equal(tv.text('status-title'), 'On');
   assert.doesNotMatch(
     document.querySelector('.card.lighting').className,
     /attention/,
@@ -3180,10 +3131,6 @@ test('neither package sets up capture, lights or the stream on the TV; both show
     assert.equal(
       document.querySelector('.brand-sub').textContent,
       'Ambient light',
-    );
-    assert(
-      tv.el('status-title').parentElement.querySelector('.status-dot'),
-      'the dot is beside the title',
     );
     assert.equal(tv.text('lighting-title'), 'Your lights');
     assert.equal(
@@ -3220,7 +3167,10 @@ test('lights without a setup are named plainly with the portal address, in both 
     assert(!document.querySelector('.card.lighting'), 'no modes yet');
     // Full has no primary button here: focus rests where OK only opens
     // something, never on the switch.
-    assert.equal(tv.focus(), flavor === 'full' ? 'service-options' : 'primary');
+    assert.equal(
+      tv.focus(),
+      flavor === 'full' ? 'service-options' : 'prysm-address',
+    );
     assert(!tv.el('mode-screen_sync'));
     await act(async () =>
       tv.application.publish({
@@ -3248,8 +3198,8 @@ test('the lights setup hint gives way to failures and to a missing receiver', ()
   const slimOff = tvState('slim', { ...running, enabled: false }, linkedPrefs);
   assert.equal(
     screenFor(live(slimOff), completePreferences(linkedPrefs), noLights).action,
-    'enable',
-    'capture does not',
+    'none',
+    'finish lighting setup first',
   );
   // A running worker's portal has no lights: they come first. With no
   // worker there is no portal to say so, and what is asked is said.
@@ -3282,10 +3232,7 @@ test('the lights setup hint gives way to failures and to a missing receiver', ()
     status(tvState('slim', { ...running, enabled: true }, linkedPrefs)).title,
     'Set up your lights',
   );
-  assert.equal(
-    screenFor(live(fullOff), draft, { lights: true }).title,
-    'Lights off',
-  );
+  assert.equal(screenFor(live(fullOff), draft, { lights: true }).title, 'Off');
 });
 
 test('TV bundles are classic deferred scripts with relative URLs and no demo code', () => {
@@ -3323,18 +3270,17 @@ const linked = {
   prysm_address: 'http://192.168.1.20:8787',
 };
 
-test('slim: the status card shows the encoding in use while streaming', async (t) => {
+test('slim: Diagnostics shows the current encoding as the stream changes', async (t) => {
   const tv = await mountTv(t, {
     supervisor: {
       preferences: linked,
       state: { enabled: true, worker: { phase: 'running' } },
     },
   });
-  assert.equal(
-    tv.text('status-meta'),
-    '\u00a0',
-    'nothing is in use before the receiver is connected',
-  );
+  assert.equal(tv.el('status-meta'), null);
+  await tv.click('service-options');
+  await tv.click('diagnostics');
+  assert.match(tv.text('diagnostics-text'), /Stream encoding: none in use/);
   await act(async () =>
     tv.supervisor.publish({
       capturing: true,
@@ -3343,16 +3289,25 @@ test('slim: the status card shows the encoding in use while streaming', async (t
     }),
   );
   await settle();
-  assert.equal(tv.text('status-title'), 'Sending the picture');
-  assert.equal(tv.text('status-meta'), '30 frames per second · Hardware H.264');
+  assert.match(
+    tv.text('diagnostics-text'),
+    /Capture rate: 30 frames per second/,
+  );
+  assert.match(
+    tv.text('diagnostics-text'),
+    /Stream encoding: Hardware H.264 in use/,
+  );
   await act(async () => tv.supervisor.publish({ encoding: 'raw' }));
   await settle();
-  assert.equal(tv.text('status-meta'), '30 frames per second · Uncompressed');
+  assert.match(
+    tv.text('diagnostics-text'),
+    /Stream encoding: Uncompressed in use/,
+  );
   await act(async () =>
     tv.supervisor.publish({ capturing: false, fps: null, encoding: null }),
   );
   await settle();
-  assert.equal(tv.text('status-meta'), '\u00a0');
+  assert.match(tv.text('diagnostics-text'), /Stream encoding: none in use/);
 });
 
 test('slim: an encoder failure shows the error and sends the user to the portal shown below', async (t) => {
@@ -3368,6 +3323,8 @@ test('slim: an encoder failure shows the error and sends the user to the portal 
       },
     },
   });
+  assert.equal(tv.text('status-title'), 'Off');
+  await act(async () => tv.application.client.setTarget('screen_sync'));
   assert.equal(tv.text('status-title'), 'Encoding not supported');
   assert.equal(
     tv.text('status-description'),
@@ -3383,6 +3340,7 @@ test('slim: an encoder failure shows the error and sends the user to the portal 
 
 test('slim: a receiver wait or another failure does not mention the encoding', async (t) => {
   const wait = await mountTv(t, {
+    block: true,
     supervisor: {
       preferences: linked,
       state: {
@@ -3407,14 +3365,13 @@ test('slim: a receiver wait or another failure does not mention the encoding', a
       },
     },
   });
+  assert.equal(tv.text('status-title'), 'Off');
+  await act(async () => tv.application.client.setTarget('screen_sync'));
   assert.equal(tv.text('status-title'), 'Capture stopped');
-  assert.equal(
-    tv.text('status-description'),
-    'Something went wrong. Try again to restart it.',
-  );
-  assert.equal(tv.text('status-meta'), '\u00a0', 'no countdown');
-  await tv.key(DOWN);
-  assert.equal(tv.focus(), 'light-power', 'down from Try again: the lights');
+  assert.equal(tv.text('status-description'), '');
+  assert.equal(tv.el('status-meta'), null, 'no countdown');
+  await tv.key(UP);
+  assert.equal(tv.focus(), 'light-power', 'up from Try again: Power');
 });
 
 test('full: no encoding setting, encoding in use or encoding switch', async (t) => {
@@ -3483,10 +3440,6 @@ test('calibration needs MSE: without it the row says so and is disabled', async 
 test('calibration is disabled with a reason while the lights are not driven from this TV', async (t) => {
   const cases = [
     [{}, 'Add the address first'],
-    [
-      { supervisor: { preferences: slimReady.preferences } },
-      'Start capture first',
-    ],
     [{ supervisor: slimReady, block: true }, 'Waiting for Prysm'],
     [
       {

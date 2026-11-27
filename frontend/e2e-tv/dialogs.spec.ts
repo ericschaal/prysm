@@ -1,14 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openTv, press, pressUntil, type Flavor } from './remote';
 
-const start = { full: 'light-power', slim: 'primary' } as const;
 const settingsTop = { full: 'autostart', slim: 'prysm-address' } as const;
 
 const title = (page: Page) => page.locator('#dialog-title');
 const modal = (page: Page) => page.locator('#modal');
 
 async function serviceOptions(page: Page, flavor: Flavor) {
-  await openTv(page, flavor, { focus: start[flavor] });
+  await openTv(page, flavor, { focus: 'light-power' });
   await pressUntil(page, 'ArrowRight', settingsTop[flavor]);
   await pressUntil(page, 'ArrowDown', 'service-options');
   await press(page, 'Enter');
@@ -49,13 +48,13 @@ for (const flavor of ['full', 'slim'] as const) {
     test('Back on Home asks before closing; Back again stays', async ({
       page,
     }) => {
-      await openTv(page, flavor, { focus: start[flavor] });
+      await openTv(page, flavor, { focus: 'light-power' });
       await press(page, 'Back');
       await expect(title(page)).toHaveText('Close Prysm?');
       await expect(page.locator('#stay')).toBeFocused();
       await press(page, 'Back');
       await expect(modal(page)).toHaveCount(0);
-      await expect(page.locator(`#${start[flavor]}`)).toBeFocused();
+      await expect(page.locator('#light-power')).toBeFocused();
       await pressUntil(page, 'ArrowRight', settingsTop[flavor]);
       await press(page, 'Back');
       await press(page, 'Back');

@@ -14,12 +14,11 @@ import {
   type Flavor,
 } from './remote';
 
-const start = { full: 'light-power', slim: 'primary' } as const;
 const settingsTop = { full: 'autostart', slim: 'prysm-address' } as const;
 const slots = {
   full: [
-    '.overview',
-    '.lighting',
+    '.light-panel',
+    '#light-power',
     '#portal-address',
     '.settings',
     '#autostart',
@@ -27,9 +26,8 @@ const slots = {
     '#service-options',
   ],
   slim: [
-    '.overview',
-    '#primary',
-    '.lighting',
+    '.light-panel',
+    '#light-power',
     '#portal-address',
     '.settings',
     '#prysm-address',
@@ -52,10 +50,32 @@ async function measure(page: Page, flavor: Flavor) {
 }
 
 for (const flavor of ['full', 'slim'] as const) {
+  test(`${flavor}: Power keeps its bounds when modes appear and focus moves`, async ({
+    page,
+  }) => {
+    await openTv(page, flavor, { focus: 'light-power' });
+    const before = await measure(page, flavor);
+    await press(page, 'Enter');
+    await expect(page.locator('#mode-effects')).toBeVisible();
+    expect(await measure(page, flavor)).toEqual(before);
+    const modes = ['#mode-screen_sync', '#mode-effects'];
+    const on = await layoutBoxes(page, modes);
+    await press(page, 'ArrowDown');
+    await expect(page.locator('#mode-effects')).toBeFocused();
+    await press(page, 'ArrowLeft');
+    await press(page, 'Enter');
+    await expect(page.locator('#mode-screen_sync')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(await layoutBoxes(page, modes)).toEqual(on);
+    expect(await measure(page, flavor)).toEqual(before);
+  });
+
   test(`${flavor}: saving Start with TV moves nothing, the lights card included`, async ({
     page,
   }) => {
-    await openTv(page, flavor, { focus: start[flavor] });
+    await openTv(page, flavor, { focus: 'light-power' });
     const before = await measure(page, flavor);
     await pressUntil(page, 'ArrowRight', settingsTop[flavor]);
     await pressUntil(page, 'ArrowDown', 'autostart');
@@ -76,7 +96,7 @@ for (const flavor of ['full', 'slim'] as const) {
     await expect(page.locator('#status-title')).toHaveText('Connecting…');
     const before = await measure(page, flavor);
     await page.evaluate(() => window.demo.supervisor.release());
-    await expect(page.locator(`#${start[flavor]}`)).toBeFocused();
+    await expect(page.locator('#light-power')).toBeFocused();
     await expect(page.locator('#status-title')).not.toHaveText('Connecting…');
     await expect(page.locator('#portal-address-text')).not.toHaveText(' ');
     await expectFocus(page);
@@ -101,7 +121,11 @@ for (const flavor of ['full', 'slim'] as const) {
         },
       }),
     );
-    await expect(page.locator('.lighting')).toHaveClass(/attention/);
+    await expect(page.locator('.light-panel')).toHaveAttribute(
+      'data-palette',
+      'error',
+    );
+    await expect(page.locator('.mode[aria-pressed=true]')).toHaveCount(0);
     expect(await measure(page, flavor), 'with an output failure').toEqual(
       normal,
     );
@@ -133,7 +157,12 @@ for (const flavor of ['full', 'slim'] as const) {
           fps: null,
         });
     }, flavor === 'full');
-    await expect(page.locator('.overview')).toHaveClass(/attention/);
+    await expect(page.locator('.light-panel')).toHaveAttribute(
+      'data-palette',
+      'error',
+    );
+    await expect(page.locator('.mode[aria-pressed=true]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     expect(await measure(page, flavor), 'with a capture failure').toEqual(
       normal,
     );
@@ -142,11 +171,6 @@ for (const flavor of ['full', 'slim'] as const) {
 
 /** Screen sync on (full), or capture on (slim): the normal running state. */
 async function lightsOn(page: Page, flavor: Flavor) {
-  await openTv(page, flavor, { focus: start[flavor] });
-  if (flavor === 'full') {
-    await startScreenSync(page);
-  } else {
-    await press(page, 'Enter');
-    await expect(page.locator('#primary')).toHaveText('Stop capture');
-  }
+  await openTv(page, flavor, { focus: 'light-power' });
+  await startScreenSync(page);
 }

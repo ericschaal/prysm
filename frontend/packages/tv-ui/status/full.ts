@@ -78,21 +78,21 @@ function headlineOf(
   }
 }
 
-const seeLights = 'See Your lights for what to do.';
-
 function issueCopy(issue: string, target: LightingTarget): Copy {
   return warning(
     outputIssueHeadline(issue),
-    issue === 'unreachable'
-      ? whenLightsAnswer(target, 'WLED effects')
-      : seeLights,
+    issue === 'unreachable' ? whenLightsAnswer(target, 'WLED effects') : '',
   );
 }
 
-function starting(target: LightingTarget): Copy {
-  return note(
-    target === 'effects' ? 'Starting WLED effects…' : 'Starting screen sync…',
-    'This takes a few seconds.',
+export function usesTvPicture(
+  state: FullState,
+  lighting?: LightingSituation,
+): boolean {
+  if (!lighting) return state.target === 'screen_sync';
+  return (
+    lighting.kind === 'sync' ||
+    (lighting.kind === 'starting' && lighting.target === 'screen_sync')
   );
 }
 
@@ -100,9 +100,9 @@ export function fullStatus(state: FullState, portal: PortalFacts | null): Copy {
   const phase = state.worker.phase;
   const lighting = portal?.lighting;
   const problem = problemOf(state);
-  if (phase === 'stopping' && !problem)
-    return note('Restarting Prysm…', 'This takes a moment.');
-  if (noLights(portal)) return setupLights;
+  if (phase === 'stopping' && !problem) return note('Restarting Prysm…', '');
+  if (noLights(portal) && (!problem || remedyOf(problem.asked) !== 'setup'))
+    return setupLights;
   if (phase === 'unknown') return updating;
   if (problem) {
     const remedy = remedyOf(problem.asked);
@@ -125,15 +125,15 @@ export function fullStatus(state: FullState, portal: PortalFacts | null): Copy {
   if (portal?.control?.external)
     return note('Live stream detected', 'Choose a mode to control the lights.');
   if (lighting?.kind === 'failed')
-    return warning(headlineOf(state, lighting), seeLights);
-  const tv = tvCopy(state);
+    return warning(headlineOf(state, lighting), '');
+  const tv = tvCopy(state, usesTvPicture(state, lighting));
   if (tv) return tv;
   if (lighting?.kind === 'unknown' || (!lighting && state.target === 'unknown'))
     return note(
       'Prysm is newer than this app',
       'Update the app to see what the lights do.',
     );
-  if (lighting?.kind === 'starting') return starting(lighting.target);
+  if (lighting?.kind === 'starting') return note('On', '');
   if (lighting?.kind === 'unanswered')
     return issueCopy('unreachable', lighting.target);
   // Until the first portal state, use the service's last reported target and issue.
@@ -146,22 +146,18 @@ export function fullStatus(state: FullState, portal: PortalFacts | null): Copy {
       'Lights off',
       plainFailure(lighting.failure, 'off', 'WLED effects'),
     );
-  if (lighting?.kind === 'off' || target === 'off')
-    return note(
-      'Lights off',
-      'Choose Screen sync: the lights follow the picture.',
-    );
+  if (lighting?.kind === 'off' || target === 'off') return note('Off', '');
   if (lighting?.kind === 'effects' || target === 'effects')
-    return note('WLED effects on', 'Your lights run their own effects.');
+    return note('On', '');
   if (issue) return issueCopy(issue, 'screen_sync');
   const picture = lighting?.input ? pictureOf(lighting.input) : undefined;
   const flowing = picture ? picture === 'arriving' : isCapturing(state);
-  if (flowing) return note('Screen sync on', 'Your lights follow the picture.');
+  if (flowing || (lighting?.kind === 'sync' && !picture)) return note('On', '');
   if (picture === 'refused') return refusedVideo('full');
   if (fullPortal(state) && phase === 'running')
     return note(
       'Waiting for video',
       'Screen sync starts when a picture arrives.',
     );
-  return starting('screen_sync');
+  return note('Screen sync', '');
 }

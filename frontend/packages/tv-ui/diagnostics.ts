@@ -1,6 +1,7 @@
 /** The Diagnostics text: the one place for technical words. */
 import { REFUSED_VIDEO } from '@prysm/application-client';
 import {
+  captureFps,
   fullPortal,
   isCapturing,
   isEnabled,
@@ -10,7 +11,27 @@ import {
   slimEncoding,
   type State,
 } from '@prysm/webos-platform';
-import { captureRate, encodingName } from './screen';
+/** The short names of the slim stream encodings (chosen in Prysm's portal). */
+const encodingNames = new Map<string, string>([
+  ['h264_hardware', 'Hardware H.264'],
+  ['h264_software', 'Software H.264'],
+  ['raw', 'Uncompressed'],
+]);
+
+/**
+ * The short name of an encoding, as Diagnostics shows it; one newer than
+ * this app (the service passes it on) is shown as the service names it.
+ */
+export function encodingName(encoding: string): string {
+  return encodingNames.get(encoding) ?? encoding;
+}
+
+/** The capture rate the TV reports, for Diagnostics; `null` when none. */
+export function captureRate(state: State | null): string | null {
+  const fps = state && captureFps(state);
+  if (fps === null) return null;
+  return fps > 0 ? `${fps} frames per second` : 'No frames yet';
+}
 
 const powerNames = {
   unknown: 'unknown',
@@ -28,8 +49,7 @@ const phaseNames = {
 
 function capturingText(state: State) {
   if (isCapturing(state)) return 'yes';
-  if (isPaused(state))
-    return 'no, paused by Prysm (lights off on the computer)';
+  if (isPaused(state)) return 'no, paused by Prysm (lights off)';
   if (isRefused(state)) return `no. ${REFUSED_VIDEO}`;
   return 'no';
 }
@@ -42,7 +62,7 @@ export function diagnostics(state: State | null, problem = ''): string {
   if (!state)
     return problem ? `Service unavailable: ${problem}` : 'Service unavailable.';
   const lines = [
-    `Package: ${state.flavor === 'full' ? 'Prysm (lights from this TV)' : 'Prysm capture (lights from a computer)'}`,
+    `Package: ${state.flavor === 'full' ? 'Prysm (lights from this TV)' : 'Prysm capture (lights controlled by the receiver)'}`,
     `TV power: ${powerNames[state.power]}`,
     `Video: ${state.video}`,
     `Enabled: ${isEnabled(state) ? 'yes' : 'no'}`,

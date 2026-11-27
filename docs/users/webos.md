@@ -81,8 +81,9 @@ what else changed.
    most setups; **Smooth** updates the lights twice as often and is more work
    for the TV. **Include TV menus** decides whether on-screen menus light the
    LEDs.
-3. Play video. Under **Your lights** on the TV choose **Screen sync**, or turn
-   on Screen sync in the portal.
+3. Play video. Under **Your lights**, press **Power** if the lights are off,
+   then press **Down** to reach the modes. Use **Left** or **Right** to choose
+   **Screen sync** and press **OK**. You can also select Screen sync in the portal.
 
 When the TV wakes or the full package restarts after an update, Prysm checks
 WLED. If the lights are off, they stay off. Press **Power** to resume the
@@ -121,8 +122,8 @@ keep the TV on a trusted network.
    for example `192.168.1.20` (the port 8787 is added for you), and choose
    **Use this address**; it is saved at once. The TV sends its picture to that
    same address; nothing else needs to be reachable.
-4. Choose **Start capture**, then turn on Screen sync in the portal or on the
-   TV.
+4. On the TV, turn on **Power**, then choose **Screen sync**. Slim connects to
+   the computer automatically. Power resumes your last mode on the next press.
 
 Behind an HTTPS reverse proxy, give the TV the proxy's address, such as
 `https://prysm.example.com`: the picture then travels encrypted. The proxy
@@ -133,8 +134,8 @@ proxy forwards the browser's `Host` header (Caddy and Traefik do; nginx with
 `proxy_set_header Host $host`); a proxy that rewrites it needs Prysm started
 with `--allow-origin https://prysm.example.com` as well.
 
-The TV captures only while the computer's lights are on; otherwise it shows
-**Paused by Prysm**. Picture size, rate, menus and encoding are set in the
+Once connected, the TV captures while the computer requests frames for Screen
+sync. Switching to Effects or turning the lights off releases capture. Picture size, rate, menus and encoding are set in the
 computer's portal, which sends them to the TV on each connection.
 
 If the TV cannot encode the stream, Screen sync stops with the reason. Choose
@@ -148,8 +149,7 @@ the portal. Uncompressed needs about ten times the network.
 - **Start with TV** starts Screen sync (full) or capture (slim) when the TV
   turns on. OK switches it on or off and it is saved at once. Turn it on only
   after you have tested standby, wake and a cold boot.
-- If Prysm stops, the app says what to do: usually **Try again**, or
-  **Stop capture** and then **Start capture**.
+- If Full asks you to **Restart the TV**, restart it with the TV remote. The lighting controls become available when the service recovers. In Slim, a capture failure affects **Screen sync**. You can still turn the lights off or use **WLED effects**.
 - **Service options** has **Set up or repair service**, **View diagnostics**
   and **Remove service setup…**.
 - [Calibrate colours](calibration.md) from the app.

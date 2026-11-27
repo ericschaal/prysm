@@ -55,7 +55,7 @@ Moving picture but wrong LEDs: check WLED and the LED counts.
 | Waiting for video | Play video or use an active HDMI input. The Home screen may give no picture. |
 | Video can’t be captured | The TV is not letting Prysm capture this video. The lights follow again when the video changes; if they do not, switch the app or input, or play the video again. |
 | Screen sync stopped, WLED effects stopped, Prysm stopped | Choose **Try again**. If it keeps stopping, the reason is under **Service options → View diagnostics**. Stop other capture apps. |
-| Capture stopped | Choose **Stop capture**, then **Start capture**. If it keeps stopping, the reason is under **Service options → View diagnostics**. Stop other capture apps. |
+| Capture stopped | Choose **Try again** when offered. If it keeps stopping, the reason is under **Service options → View diagnostics**. Stop other capture apps. |
 | "Change the settings in the web portal" | Prysm can't use its settings; trying again would not help. Open Prysm's web portal and correct them. |
 | Can’t reach the lights, "Prysm stopped trying" | WLED did not answer and Prysm gave up. Check that WLED is on and on the network, then choose **Try again**. |
 | Capture not supported | This TV does not let Prysm capture its video. Nothing on the TV fixes it. |

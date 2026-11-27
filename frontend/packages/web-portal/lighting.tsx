@@ -1,4 +1,9 @@
 import {
+  PowerIcon,
+  SyncIcon,
+  EffectsIcon,
+} from '@prysm/application-react/icons';
+import {
   useEffect,
   useId,
   useState,
@@ -36,42 +41,6 @@ export const slowStartMs = 1000;
  */
 export const ringDelayMs = 350;
 export const ringHoldMs = 450;
-
-function PowerIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M12 3.5v8M6.6 6.2a7.6 7.6 0 1 0 10.8 0" />
-    </svg>
-  );
-}
-
-function SyncIcon() {
-  return (
-    <svg
-      className="mode-icon"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <rect x="5.5" y="5" width="13" height="9.5" rx="1.5" />
-      <path d="M9.5 19h5M12 14.5V19M2.5 7.5v5M21.5 7.5v5" />
-    </svg>
-  );
-}
-
-/** The lights' own effects: light moving by itself. */
-function EffectsIcon() {
-  return (
-    <svg
-      className="mode-icon"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M3 9.5c3-4 6 3 9 0s6-4 9 0M3 15.5c3-4 6 3 9 0s6-4 9 0" />
-    </svg>
-  );
-}
 
 /**
  * What a mode does, in a few words that fit one line in a half-width card on
