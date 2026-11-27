@@ -246,6 +246,48 @@ for (const flavor of ['full', 'slim'] as const) {
   }
 }
 
+for (const flavor of ['full', 'slim'] as const) {
+  for (const [state, , action] of demoCases(flavor)) {
+    if (!action) continue;
+    for (const initial of ['off', 'effects', 'screen_sync'] as const) {
+      if (
+        flavor === 'slim' &&
+        action === 'Try again' &&
+        initial !== 'screen_sync'
+      )
+        continue;
+      test(`${flavor}: ${action} during ${state} restores ${initial}`, async ({
+        page,
+      }) => {
+        await openState(page, flavor, initial, state);
+        await page.getByRole('button', { name: action, exact: true }).click();
+        const on = initial !== 'off';
+        const power = page.getByRole('button', { name: 'Power', exact: true });
+        await expect(page.locator('#status-title')).toHaveText(
+          on ? 'On' : 'Off',
+        );
+        await expect(page.locator('#primary')).toHaveCount(0);
+        await expect(power).toBeEnabled();
+        await expect(power).toHaveAttribute('aria-pressed', String(on));
+        if (on)
+          await expect(page.locator('#mode-' + initial)).toHaveAttribute(
+            'aria-pressed',
+            'true',
+          );
+        else
+          await expect(
+            page.getByRole('group', { name: 'Lighting mode' }),
+          ).toHaveCount(0);
+        await expect
+          .poll(() =>
+            page.evaluate(() => window.demo.supervisor.state().worker.phase),
+          )
+          .toBe('running');
+      });
+    }
+  }
+}
+
 test('full: Power from a stopped service resumes the mode remembered before Off', async ({
   page,
 }) => {
