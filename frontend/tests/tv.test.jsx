@@ -40,7 +40,14 @@ import {
   sentPreferences,
   shown,
 } from '../packages/tv-ui/preferences';
-import { tvScreen } from '../packages/tv-ui/screen';
+import { screenLayout } from '../packages/tv-ui/screen';
+import {
+  actionLabels,
+  actionOf,
+  cardStatus,
+  wordsOf,
+} from '../packages/tv-ui/status';
+import { askedStatus, remedyOf } from '../packages/tv-ui/status/asked';
 import { initialService, serviceReducer } from '../packages/tv-ui/service';
 import { fakeApplicationPort } from '../testkit/application';
 import { fakeTvSupervisor } from '../testkit/luna';
@@ -61,15 +68,29 @@ const fixtures = JSON.parse(
   ),
 );
 const tick = () => new Promise((done) => setImmediate(done));
-const screenFor = (link, draft, portal = null) =>
-  tvScreen({
-    flavor: link.state?.flavor ?? 'full',
+/** The status card as the app of `flavor` shows it: its words and its button. */
+// `portal`: a portal reading; what a case leaves out is `null`.
+const cardFor = (flavor, link, draft, portal = null) => {
+  const status = cardStatus({
+    flavor,
     link,
     draft,
-    portal,
-    changing: false,
-    portalAddress: null,
+    portal: portal && {
+      ...portal,
+      control: portal.control ?? null,
+      issue: portal.issue ?? null,
+    },
   });
+  const action = actionOf(status);
+  return {
+    ...wordsOf(status, flavor),
+    action,
+    label: actionLabels[action],
+    status,
+  };
+};
+const screenFor = (link, draft, portal = null) =>
+  cardFor(link.state?.flavor ?? 'full', link, draft, portal);
 const live = (state) => ({ status: 'live', state });
 const connecting = { status: 'connecting' };
 const missing = { status: 'missing', state: null };
@@ -980,7 +1001,10 @@ test('status card covers the supervisor states for both packages', () => {
         ),
       ]),
     ].map((value) => screenFor(live(value), draft())),
-    screenFor(live(full({})), draft(), { lights: false }),
+    screenFor(live(full({})), draft(), {
+      lights: false,
+      lighting: { kind: 'off', failure: null },
+    }),
     // Every headline the portal's lighting gives what is asked.
     ...[
       { state: 'stopped', failure: { kind: 'adapter', message: 'x' } },
@@ -1478,23 +1502,30 @@ test('the main screen: one place says a package mismatch and what shows', () => 
   const draft = completePreferences({
     prysm_address: 'http://192.168.1.20:8787',
   });
-  const screen = (change = {}) =>
-    tvScreen({
-      flavor: 'slim',
-      link: live(slim),
-      draft,
-      portal: null,
-      changing: false,
-      portalAddress: 'http://192.168.1.20:8787',
-      ...change,
-    });
+  const screen = ({ flavor = 'slim', link = live(slim) } = {}) =>
+    cardFor(flavor, link, draft);
   const sending = screen();
   assert.deepEqual(
     [sending.title, sending.label, sending.action],
     ['Sending the picture', '', 'none'],
   );
-  assert.equal(sending.mismatch, false);
-  assert.equal(sending.portalPanel, true);
+  assert.equal(sending.status.kind, 'sending');
+  const layout = (status, answered, portalAddress) =>
+    screenLayout(status, { slim: true, answered, portalAddress });
+  assert.deepEqual(layout(sending.status, true, 'http://192.168.1.20:8787'), {
+    setupFirst: false,
+    portalPanel: true,
+  });
+  assert.equal(
+    layout(sending.status, true, null).portalPanel,
+    false,
+    'a slim TV without an address has no portal to show',
+  );
+  assert.deepEqual(
+    layout({ kind: 'set_up_lights' }, true, 'http://192.168.1.20:8787'),
+    { setupFirst: true, portalPanel: false },
+    'the QR code takes the lights card’s place',
+  );
   const missingService = screen({ link: { status: 'missing', state: slim } });
   assert.deepEqual(
     [missingService.title, missingService.action],
@@ -1502,16 +1533,23 @@ test('the main screen: one place says a package mismatch and what shows', () => 
   );
   const wrong = screen({ flavor: 'full' });
   assert.deepEqual(
-    [wrong.title, wrong.description, wrong.attention, wrong.mismatch],
-    ['Reinstall Prysm', 'The app and its TV service don’t match.', true, true],
-  );
-  assert.deepEqual(
+    [wrong.title, wrong.description, wrong.attention, wrong.status],
     [
-      screen({ link: { status: 'missing' }, changing: true }).label,
-      screen({ changing: true }).changing,
+      'Reinstall Prysm',
+      'The app and its TV service don’t match.',
+      true,
+      { kind: 'reinstall', serviceMissing: false },
     ],
-    ['Set up service', true],
   );
+  assert.equal(wrong.action, 'none', 'nothing to press');
+  assert.equal(screen({ link: { status: 'missing' } }).label, 'Set up service');
+  // The button follows from what is asked, in both encodings of it.
+  for (const asked of everyAsked)
+    assert.equal(
+      actionOf(askedStatus(asked, 'prysm_stopped', true)),
+      remedyOf(asked),
+      JSON.stringify(asked),
+    );
 });
 
 /* ---- Screens ---- */
@@ -3220,11 +3258,74 @@ test('lights without a setup are named plainly with the portal address, in both 
   }
 });
 
+test('the four waits for video are four statuses, each with its own next step', () => {
+  const draft = completePreferences({
+    prysm_address: 'http://192.168.1.20:8787',
+  });
+  const full = (change = {}) =>
+    live(
+      tvState('full', {
+        target: 'screen_sync',
+        worker: { phase: 'running' },
+        ...change,
+      }),
+    );
+  const syncing = (picture, control) => ({
+    lights: true,
+    lighting: { kind: 'sync', input: { fps: 0, picture } },
+    control,
+  });
+  const said = (link, portal) => {
+    const { status, title, description } = screenFor(link, draft, portal);
+    return [status.kind, title, description];
+  };
+  assert.deepEqual(
+    said(
+      full(),
+      syncing('quiet', {
+        busy: true,
+        external: false,
+        remembered: 'screen_sync',
+        waiting: 'capture',
+      }),
+    ),
+    ['waiting', 'Waiting for video', 'Press Power to cancel.'],
+  );
+  assert.deepEqual(said(full({ video: 'unavailable' }), syncing('quiet')), [
+    'no_video',
+    'Waiting for video',
+    'Choose an input or play something on the TV.',
+  ]);
+  assert.deepEqual(said(full(), syncing('quiet')), [
+    'no_picture',
+    'Waiting for video',
+    'Screen sync starts when a picture arrives.',
+  ]);
+  const slim = live(
+    tvState(
+      'slim',
+      {
+        enabled: true,
+        worker: { phase: 'running' },
+        uplink: { state: 'capture_waiting', message: 'x' },
+      },
+      { prysm_address: 'http://192.168.1.20:8787' },
+    ),
+  );
+  assert.deepEqual(said(slim, null), [
+    'capture_waiting',
+    'Waiting for video',
+    'Capture resumes when the video signal changes.',
+  ]);
+});
+
 test('the lights setup hint gives way to failures and to a missing receiver', () => {
   const running = { worker: { phase: 'running' } };
   const linkedPrefs = { prysm_address: 'http://192.168.1.20:8787' };
   const fullOff = tvState('full', { ...running, target: 'off' });
-  const noLights = { lights: false };
+  // A portal always says what its lights do, also before it has any.
+  const lightsOff = { kind: 'off', failure: null };
+  const noLights = { lights: false, lighting: lightsOff };
   const draft = completePreferences({});
   const status = (value) => screenFor(live(value), draft, noLights);
   assert.equal(status(fullOff).title, 'Set up your lights');
@@ -3266,7 +3367,11 @@ test('the lights setup hint gives way to failures and to a missing receiver', ()
     status(tvState('slim', { ...running, enabled: true }, linkedPrefs)).title,
     'Set up your lights',
   );
-  assert.equal(screenFor(live(fullOff), draft, { lights: true }).title, 'Off');
+  assert.equal(
+    screenFor(live(fullOff), draft, { lights: true, lighting: lightsOff })
+      .title,
+    'Off',
+  );
 });
 
 test('TV bundles are classic deferred scripts with relative URLs and no demo code', () => {

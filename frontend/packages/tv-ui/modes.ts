@@ -1,5 +1,5 @@
 /** Where the lighting modes go. */
-import { remedyOf } from './status/situation';
+import { remedyOf } from './status/asked';
 import type { Link } from './service';
 
 /** The command destination for the lighting controls. */

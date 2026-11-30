@@ -139,10 +139,20 @@ the lights off. A faulted session's `message` (what did not finish) is under
 Details, on the light card and the section pages. All of them read that
 one situation, and `describeSituation` gives its words.
 
+The TV app's status card is derived during render in three steps
+(`tv-ui/status/`), with no state of its own. `factsOf` reads the service's
+state, the draft and the portal's snapshot into `Facts`, where the portal's
+word about the lights replaces the worker's once it is known. `statusOf`
+chooses one `Status` from them, a closed union; each package has its own
+flat list of rules (`full.ts`, `slim.ts`) in which the first that applies
+decides. `wordsOf` gives a status its title and description in one
+exhaustive `switch`, and `actionOf` its button. The view branches on
+`status.kind`, never on a title's text.
+
 What the TV service asks (the worker's `problem`) is the one fix on the
-status card, in both packages: each package words it from a `Record` keyed
-by every fix (`status/*-copy.ts`), and its button follows from it (Try
-again, Set up service, or none where trying again cannot help). The full
+status card, in both packages: `askedStatus` turns it into a status, and
+its button follows from a `Record` keyed by every fix (`status/asked.ts`:
+Try again, Set up service, or none where trying again cannot help). The full
 package's headline is what the portal says the lights do or what failed
 (off is off, effects showing are on), else what the target was. What is
 asked, or a faulted or failed session, comes before the TV's power and

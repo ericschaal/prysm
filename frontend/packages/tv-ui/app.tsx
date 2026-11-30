@@ -21,11 +21,7 @@ import {
   type State,
   type TvService,
 } from '@prysm/webos-platform';
-import {
-  failureOf,
-  lightingSituation,
-  plainFailure,
-} from '@prysm/application-client';
+import { failureOf, plainFailure } from '@prysm/application-client';
 import { CalibrationScreen, QrCode } from './calibration';
 import { Dialogs } from './dialogs';
 import { localPortal, shown } from './preferences';
@@ -40,8 +36,14 @@ import {
   type PortalOptions,
   type PortalView,
 } from './portal-connection';
-import { tvScreen } from './screen';
+import { screenLayout } from './screen';
 import { useTvService } from './service';
+import {
+  actionOf,
+  cardStatus,
+  needsServiceSetup,
+  portalReading,
+} from './status';
 import './tv.css';
 
 export interface TvAppProps {
@@ -158,20 +160,12 @@ export function TvApp({
   // portal, never in this UI.
   const portalAddress = slim ? draft.prysm_address : ownPortal;
   const route = modeRoute(link);
-  const lighting = snapshot ? lightingSituation(snapshot) : undefined;
-  const screen = tvScreen({
-    flavor,
-    link,
-    draft,
-    portal: snapshot
-      ? {
-          lights: !!snapshot.settings.output,
-          lighting,
-          control: snapshot.control,
-          issue: snapshot.device.issue ?? null,
-        }
-      : null,
-    changing: tv.changing,
+  // Derived on every render; none of it is kept.
+  const reading = snapshot ? portalReading(snapshot) : null;
+  const status = cardStatus({ flavor, link, draft, portal: reading });
+  const { setupFirst, portalPanel } = screenLayout(status, {
+    slim,
+    answered: !!state,
     portalAddress,
   });
   const portalQr = useMemo(
@@ -197,7 +191,7 @@ export function TvApp({
   }
 
   function primary() {
-    switch (screen.action) {
+    switch (actionOf(status)) {
       case 'setup':
         return void tv.setup();
       case 'retry':
@@ -265,14 +259,13 @@ export function TvApp({
     refocusRef.current = false;
     document.getElementById('calibrate')?.focus();
   });
-  const blocker = screen.needsServiceSetup
+  const blocker = needsServiceSetup(status)
     ? 'Set up the service first'
     : calibrationBlocker(flavor, patterns, portal, state, draft.prysm_address);
 
   // A change applies at once; while one is sent the others wait (the
   // service runs one command at a time), but nothing dims for it.
   const disabled = link.status !== 'live' && link.status !== 'lost';
-  const { setupFirst } = screen;
 
   if (calibrating)
     return (
@@ -299,8 +292,9 @@ export function TvApp({
             <LightingCard
               flavor={flavor}
               portal={portal}
-              lighting={lighting}
-              screen={screen}
+              lighting={reading?.lighting}
+              status={status}
+              changing={tv.changing}
               onPrimary={primary}
               connecting={connecting}
               route={route}
@@ -369,7 +363,7 @@ export function TvApp({
                 />
               </div>
             </section>
-            {screen.portalPanel ? (
+            {portalPanel ? (
               <section
                 className={`portal-address${portalAddress ? '' : ' empty'}`}
                 id="portal-address"

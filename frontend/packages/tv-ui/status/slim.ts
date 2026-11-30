@@ -1,106 +1,66 @@
-import { isCapturing, problemOf, slimLink } from '@prysm/webos-platform';
-import type { SavedPreferences } from '../preferences';
-import {
-  noLights,
-  remedyOf,
-  type PortalFacts,
-  type SlimState,
-} from './situation';
-import {
-  note,
-  warning,
-  refusedVideo,
-  problemCopy,
-  setupLights,
-  tvCopy,
-  updating,
-  type Copy,
-} from './copy';
+/** The slim package's status: this TV sends its picture to Prysm on a computer. */
+import { askedStatus, remedyOf } from './asked';
+import type { Lights, SlimFacts } from './facts';
+import type { Status } from './status';
+import { tvStatus } from './tv';
 
-function idleStatus(lighting: PortalFacts['lighting']): Copy | null {
-  if (lighting?.kind === 'off')
-    return lighting.failure ? warning('Lights off', '') : note('Off', '');
-  if (lighting?.kind === 'effects') return note('On', '');
-  if (lighting?.kind === 'unanswered')
-    return warning('Can’t reach the lights', '');
-  if (!lighting || !('target' in lighting) || lighting.target !== 'effects')
-    return null;
-  switch (lighting.kind) {
+/**
+ * What the lights do while they don't use this TV's picture (off, their own
+ * effects, or not answering either), else `null`: this TV's capture then
+ * has nothing to add.
+ */
+function idleStatus(lights: Lights | null): Status | null {
+  switch (lights?.kind) {
+    case 'off':
+      return lights.failure
+        ? { kind: 'lights_off', failure: lights.failure }
+        : { kind: 'off' };
+    case 'effects':
+      return { kind: 'on' };
+    case 'unanswered':
+      return { kind: 'lights_unreachable', target: lights.target };
     case 'starting':
-      return note('On', '');
+      return lights.target === 'effects' ? { kind: 'on' } : null;
     case 'failed':
-      return warning('WLED effects stopped', '');
+      return lights.target === 'effects'
+        ? { kind: 'stopped', what: 'effects_stopped', remedy: 'none' }
+        : null;
+    default:
+      return null;
   }
 }
 
-export function slimStatus(
-  state: SlimState,
-  draft: SavedPreferences,
-  portal: PortalFacts | null,
-): Copy {
-  const phase = state.worker.phase;
-  const problem = problemOf(state);
-  const lighting = portal?.lighting;
-  const idle = idleStatus(lighting);
-  if (problem) {
-    const remedy = remedyOf(problem.asked);
-    if (remedy === 'setup' || !idle)
-      return {
-        ...problemCopy(problem.asked, 'Capture stopped', 'slim'),
-        button: phase === 'stopping' ? 'none' : remedy,
-      };
-  }
-  if (noLights(portal) && state.preferences.prysm_address) return setupLights;
-  if (phase === 'unknown') return updating;
-  const tv = tvCopy(state, state.enabled && !idle, isCapturing(state));
+/** The first rule that applies decides. */
+export function slimStatus(facts: SlimFacts): Status {
+  const { asked, lights, link, phase } = facts;
+  const idle = idleStatus(lights);
+  // Idle lights have no use for a capture that stopped; a missing service
+  // is said either way.
+  if (asked && (!idle || remedyOf(asked) === 'setup'))
+    return askedStatus(asked, 'capture_stopped', phase !== 'stopping');
+  if (!facts.lightsSetUp && facts.address) return { kind: 'set_up_lights' };
+  if (phase === 'unknown') return { kind: 'updating' };
+  if (facts.unreadable) return { kind: 'settings_unreadable' };
+  const tv = facts.enabled && !idle ? tvStatus(facts, facts.capturing) : null;
   if (tv) return tv;
-  if (!state.preferences.prysm_address)
+  if (!facts.address)
     return {
-      ...note('Set up this TV', 'Enter the address of Prysm’s web portal.'),
-      button:
-        phase !== 'stopping' && !state.enabled && !draft.prysm_address
-          ? 'address'
-          : 'none',
+      kind: 'set_up_address',
+      canAdd: phase !== 'stopping' && !facts.enabled && !facts.drafted,
     };
   if (idle) return idle;
   // The running worker's own failures, as its link says them.
-  const link = slimLink(state)?.state;
-  if (link === 'encoder_failed')
-    return warning(
-      'Encoding not supported',
-      'Choose another encoding in Prysm’s web portal.',
-    );
-  if (link === 'version_differs')
-    return warning(
-      'Update Prysm or TV app',
-      'Update the older of Prysm and this app.',
-    );
-  if (link === 'receiver_failed')
-    return warning(
-      'Prysm stopped receiving',
-      'Open Prysm’s web portal for details.',
-    );
-  if (phase === 'stopping') return note('Stopping capture…', '');
-  const modeActive = lighting?.kind === 'sync' || lighting?.kind === 'starting';
-  if (!state.enabled && !modeActive)
-    return note('Capture off', 'Choose Screen sync to use this TV’s picture.');
-  if (link === 'paused')
-    return note(
-      'Paused by Prysm',
-      'Capture resumes when Prysm requests the picture.',
-    );
-  if (link === 'waiting')
-    return note(
-      'Waiting for Prysm',
-      'Check the Prysm address and that Prysm is running.',
-    );
-  if (link === 'capture_waiting')
-    return note(
-      'Waiting for video',
-      'Capture resumes when the video signal changes.',
-    );
-  if (link === 'refused') return refusedVideo('slim');
-  if (modeActive) return note('On', '');
-  if (isCapturing(state)) return note('Sending the picture', '');
-  return note('Power unknown', '');
+  if (link === 'encoder_failed') return { kind: 'encoder_failed' };
+  if (link === 'version_differs') return { kind: 'version_differs' };
+  if (link === 'receiver_failed') return { kind: 'receiver_failed' };
+  if (phase === 'stopping') return { kind: 'stopping_capture' };
+  const syncing = lights?.kind === 'sync' || lights?.kind === 'starting';
+  if (!facts.enabled && !syncing) return { kind: 'capture_off' };
+  if (link === 'paused') return { kind: 'paused' };
+  if (link === 'waiting') return { kind: 'waiting_for_prysm' };
+  if (link === 'capture_waiting') return { kind: 'capture_waiting' };
+  if (link === 'refused') return { kind: 'video_refused' };
+  if (syncing) return { kind: 'on' };
+  if (facts.capturing) return { kind: 'sending' };
+  return { kind: 'lights_unknown' };
 }

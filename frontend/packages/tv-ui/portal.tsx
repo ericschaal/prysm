@@ -6,7 +6,6 @@ import {
 /** The lighting card: what the lights do on the Prysm that drives them. */
 import type { ReactNode } from 'react';
 import { useLightingRequest } from '@prysm/application-react';
-import type { TvScreen } from './screen';
 import {
   describeOutputIssue,
   describeSituation,
@@ -21,6 +20,8 @@ import {
 import type { Flavor } from '@prysm/webos-platform';
 import type { ModeRoute } from './modes';
 import type { PortalSnapshot, PortalView } from './portal-connection';
+import { actionOf, needsServiceSetup, wordsOf, type Status } from './status';
+import { PrimaryButton, StatusCard } from './status-card';
 
 const effectsOf = (snapshot: PortalSnapshot) =>
   snapshot.settings.output?.kind === 'wled' ? 'WLED effects' : null;
@@ -32,9 +33,10 @@ const waitingMessage: Record<Exclude<Picture, 'arriving'>, string> = {
 };
 
 /**
- * The lighting card shows Power, the available modes while On, and one
- * message under them (at most two short lines) when the chosen mode does not
- * say it all: starting, a problem, or why the buttons cannot work.
+ * The status card, and under it the lighting card: Power, the available
+ * modes while On, and one message under them (at most two short lines) when
+ * the chosen mode does not say it all: starting, a problem, or why the
+ * buttons cannot work. `children` take the lighting card's place.
  */
 export function LightingCard({
   flavor,
@@ -43,12 +45,15 @@ export function LightingCard({
   route,
   request,
   lighting,
-  screen,
+  status,
+  changing,
   onPrimary,
   children,
 }: {
   lighting: LightingSituation | undefined;
-  screen: TvScreen;
+  status: Status;
+  /** A command to the service is on its way. */
+  changing: boolean;
   onPrimary: () => void;
   children?: ReactNode;
   flavor: Flavor;
@@ -182,64 +187,44 @@ export function LightingCard({
     (!on &&
       !onService &&
       (!hasOutput || (resume === 'screen_sync' && !hasCapture)));
-  const retry = screen.action === 'retry';
-  const action = screen.action !== 'none' && (
-    <button
-      id="primary"
-      type="button"
-      className="card-action"
-      disabled={screen.changing}
-      aria-busy={screen.changing || undefined}
-      onClick={onPrimary}
-    >
-      {screen.label}
-    </button>
+  const words = wordsOf(status, flavor);
+  const serviceMissing = needsServiceSetup(status);
+  const action = actionOf(status);
+  // Try again belongs with the lights it starts; the rest with the status.
+  const retry = action === 'retry';
+  const button = action !== 'none' && (
+    <PrimaryButton action={action} busy={changing} onPress={onPrimary} />
   );
   let selected = chosen;
   if (lighting?.kind === 'failed')
     selected = lighting.effectsOn ? 'effects' : undefined;
   else if (
-    (screen.attention && lighting?.kind !== 'effects') ||
+    (words.attention && lighting?.kind !== 'effects') ||
     faulted ||
     lighting?.kind === 'unknown' ||
     lighting?.kind === 'unanswered'
   )
     selected = undefined;
   let palette: string | undefined;
-  if (!screen.needsServiceSetup && !screen.setupFirst) {
+  // No palette while setup comes first: the service's, or the lights' (`children`).
+  if (!serviceMissing && children == null) {
     if (route === 'portal')
       palette =
         lighting?.kind === 'starting' ? lighting.target : lighting?.kind;
-    if (screen.attention || attention) palette = 'error';
+    if (words.attention || attention) palette = 'error';
   }
   return (
     <div className="light-panel" data-palette={palette}>
       <p className="section-label" id="lighting-title">
         Your lights
       </p>
-      <section
-        className={`card overview${screen.attention ? ' attention' : ''}`}
-        aria-labelledby="status-title"
+      <StatusCard
+        {...words}
+        power={status.kind === 'on' || status.kind === 'off'}
       >
-        <div className="status-head" role="status" aria-live="polite">
-          <h1
-            id="status-title"
-            className={
-              screen.title === 'On' || screen.title === 'Off'
-                ? 'power-title'
-                : undefined
-            }
-          >
-            {screen.title}
-          </h1>
-        </div>
-        <p id="status-description" className="description">
-          {screen.description}
-        </p>
-
-        {!retry && action}
-      </section>
-      {!screen.needsServiceSetup &&
+        {!retry && button}
+      </StatusCard>
+      {!serviceMissing &&
         (children ?? (
           <section
             className={`card lighting${attention ? ' attention' : ''}`}
@@ -271,7 +256,7 @@ export function LightingCard({
               >
                 {message ?? <span className="visually-hidden">{said}</span>}
               </p>
-              {retry && action}
+              {retry && button}
             </div>
             {on && !connecting && effects && (
               <div
