@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   PreviewClient,
   PreviewFrame,
@@ -6,6 +6,7 @@ import type {
 } from '@prysm/application-client';
 import { consumeStream, failureOf, same } from '@prysm/application-client';
 import { sampledArea } from './preview-canvas';
+import { usePageVisible } from './live-colors';
 
 /** The JPEG as an image the canvas can draw; `null` if the browser cannot. */
 async function decode(frame: PreviewFrame) {
@@ -41,20 +42,22 @@ type Draw = (
 ) => void;
 
 /**
- * Stream previews into `canvasRef` while `active`, drawn by `draw` (a stable
+ * Stream previews into the returned canvas ref while active and visible, drawn by `draw` (a stable
  * function). Decoding takes the newest frame and skips any that arrived
  * meanwhile, so a slow device shows fewer frames rather than falling behind.
  */
 export function usePreviewStream(
-  client: PreviewClient,
+  client: PreviewClient | undefined,
   active: boolean,
-  attempt: number,
-  canvasRef: RefObject<HTMLCanvasElement | null>,
   draw: Draw,
+  attempt = 0,
 ) {
+  const visible = usePageVisible();
+  const watching = active && visible;
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState<PreviewView>({ kind: 'connecting' });
   useEffect(() => {
-    if (!active) return;
+    if (!watching || !client) return;
     const abort = new AbortController();
     let latest: PreviewFrame | null = null;
     let painting = false;
@@ -102,7 +105,7 @@ export function usePreviewStream(
         void paint();
       }
     }
-    async function watch() {
+    async function watch(client: PreviewClient) {
       try {
         await consumeStream(
           client.preview(abort.signal),
@@ -119,12 +122,12 @@ export function usePreviewStream(
         );
       }
     }
-    void watch();
+    void watch(client);
     return () => {
       abort.abort();
       // The next stream starts from scratch.
       setView({ kind: 'connecting' });
     };
-  }, [client, active, attempt, canvasRef, draw]);
-  return view;
+  }, [client, watching, attempt, draw]);
+  return { canvasRef, view };
 }

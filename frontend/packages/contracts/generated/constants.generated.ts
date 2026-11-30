@@ -106,6 +106,24 @@ export const lightingTargets = [
   "effects"
 ] as const;
 
+export const noCorrection = {
+  "blue": {
+    "hue": 0,
+    "strength": 0
+  },
+  "green": {
+    "hue": 0,
+    "strength": 0
+  },
+  "midtones": 0,
+  "red": {
+    "hue": 0,
+    "strength": 0
+  },
+  "tint": 0,
+  "warmth": 0
+} as const;
+
 export const pictures = [
   "arriving",
   "quiet",

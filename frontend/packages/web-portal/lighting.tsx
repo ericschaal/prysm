@@ -1,3 +1,4 @@
+import { useLightingRequest } from '@prysm/application-react';
 import {
   PowerIcon,
   SyncIcon,
@@ -12,14 +13,7 @@ import {
 } from 'react';
 import { useLingering } from './lingering';
 import { arrowChoice } from './radio-group';
-import {
-  failureOf,
-  same,
-  type Failure,
-  type LightingSituation,
-  type LightingTarget,
-  type TargetReading,
-} from '@prysm/application-client';
+import { same, type LightingTarget } from '@prysm/application-client';
 import {
   lightCardView,
   moodOf,
@@ -69,36 +63,14 @@ export function LightCard({
   const { snapshot, lighting, online, commands, openSetup } = usePortal();
   const { target, control, settings } = snapshot;
   const capability = output?.lighting;
-  const [pending, setPending] = useState<LightingTarget | null>(null);
-  /**
-   * The latest refused click, with the lights as they were then: a command
-   * that timed out may still have run, so it is shown only until they change.
-   */
-  const [refusal, setRefusal] = useState<{
-    failure: Failure;
-    /** What the click asked for. */
-    asked: LightingTarget;
-    target: TargetReading;
-    kind: LightingSituation['kind'];
-  } | null>(null);
-  // Gone once the lights change, also when they change back.
-  if (refusal && (refusal.target !== target || refusal.kind !== lighting.kind))
-    setRefusal(null);
+  const { pending, refusal, run } = useLightingRequest(
+    target,
+    lighting.kind,
+    (failure, asked) => ({ failure, asked }),
+  );
+  const choose = (next: LightingTarget) => run(next, commands.setTarget);
   const headingId = useId();
   const statusId = useId();
-
-  async function choose(next: LightingTarget) {
-    const at = { target, kind: lighting.kind };
-    setPending(next);
-    setRefusal(null);
-    try {
-      await commands.setTarget(next);
-    } catch (reason) {
-      setRefusal({ failure: failureOf(reason), asked: next, ...at });
-    } finally {
-      setPending(null);
-    }
-  }
 
   const configured = !!settings.capture && !!settings.output;
   const mood = moodOf(lighting, configured);

@@ -4,12 +4,12 @@ import {
   SyncIcon,
 } from '@prysm/application-react/icons';
 /** The lighting card: what the lights do on the Prysm that drives them. */
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { useLightingRequest } from '@prysm/application-react';
 import type { TvScreen } from './screen';
 import {
   describeOutputIssue,
   describeSituation,
-  failureOf,
   pictureOf,
   plainFailure,
   REFUSED_VIDEO,
@@ -17,7 +17,6 @@ import {
   type LightingSituation,
   type LightingTarget,
   type Picture,
-  type TargetReading,
 } from '@prysm/application-client';
 import type { Flavor } from '@prysm/webos-platform';
 import type { ModeRoute } from './modes';
@@ -60,46 +59,17 @@ export function LightingCard({
   route: ModeRoute;
   request: (target: LightingTarget | 'remembered') => Promise<unknown>;
 }) {
-  const [pending, setPending] = useState<LightingTarget | null>(null);
   const { snapshot, connection } = portal;
   const full = flavor === 'full';
   const effects = snapshot ? effectsOf(snapshot) : null;
-  /**
-   * The latest refused press, with the lights as they were then: a command
-   * that timed out may still have run, so it is shown only until they change.
-   */
-  const [refusal, setRefusal] = useState<{
-    text: string;
-    target: TargetReading | undefined;
-    kind: LightingSituation['kind'] | undefined;
-  } | null>(null);
-  if (
-    refusal &&
-    (refusal.target !== snapshot?.target || refusal.kind !== lighting?.kind)
-  )
-    setRefusal(null);
-  const error = refusal?.text ?? '';
   const onService = route === 'service';
-
-  async function choose(target: LightingTarget, power = false) {
-    const at = { target: snapshot?.target, kind: lighting?.kind };
-    setPending(target);
-    setRefusal(null);
-    try {
-      await request(onService && power && !on ? 'remembered' : target);
-    } catch (reason) {
-      setRefusal({
-        text: plainFailure(
-          failureOf(reason),
-          target,
-          effects ?? 'Device effects',
-        ),
-        ...at,
-      });
-    } finally {
-      setPending(null);
-    }
-  }
+  const {
+    pending,
+    refusal: error,
+    run,
+  } = useLightingRequest(snapshot?.target, lighting?.kind, (failure, asked) =>
+    plainFailure(failure, asked, effects ?? 'Device effects'),
+  );
 
   /** Shown under the modes; `null` when the chosen mode says it all. */
   let message: string | null = null;
@@ -285,7 +255,9 @@ export function LightingCard({
               aria-busy={pending === powerTarget || undefined}
               onClick={() => {
                 if (pending === null && !snapshot?.control?.busy)
-                  void choose(powerTarget, true);
+                  void run(powerTarget, (asked) =>
+                    request(onService && !on ? 'remembered' : asked),
+                  );
               }}
             >
               <PowerIcon />
@@ -320,7 +292,7 @@ export function LightingCard({
                     }
                     aria-busy={pending === mode || undefined}
                     onClick={() => {
-                      if (pending === null) void choose(mode);
+                      if (pending === null) void run(mode, request);
                     }}
                   >
                     {mode === 'effects' ? <EffectsIcon /> : <SyncIcon />}

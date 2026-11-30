@@ -474,6 +474,16 @@ export function useProcessingEditor() {
 
 export type ProcessingEditor = ReturnType<typeof useProcessingEditor>;
 
+export function selectCalibration(
+  live: ProcessingEditor,
+  id: string | undefined,
+) {
+  return live.commit(
+    withCalibrations(live.value, live.value.calibrations, id),
+    'processing.active_calibration',
+  );
+}
+
 /** Edit one calibration in the current draft. Both editors address field errors by its current list index. */
 export function editCalibration(
   live: ProcessingEditor,
@@ -489,7 +499,7 @@ export function editCalibration(
       at === index ? { ...item, ...change } : item,
     );
     live.slider.slide(
-      withCalibrations(live.value, next, live.value.active_calibration),
+      { ...live.value, calibrations: next },
       `${path}.${field}`,
     );
   }

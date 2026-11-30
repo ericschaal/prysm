@@ -15,16 +15,20 @@ pub(crate) enum Command {
 
 /// Run one command and describe its outcome for the diagnostics panel.
 /// `read` reads a settings file as the host reads its own.
-pub(crate) async fn execute(engine: EngineHandle, read: ReadSettings, command: Command) -> Notice {
+pub(crate) async fn execute(
+    engine: &EngineHandle,
+    read: &ReadSettings,
+    command: Command,
+) -> Notice {
     match command {
-        Command::SetTarget(target) => set_target(&engine, target).await,
+        Command::SetTarget(target) => set_target(engine, target).await,
         Command::Power => match engine.press_power().await {
             Ok(()) => Notice::info("Power requested"),
             Err(error) => Notice::error(format!("Power: {}", chain(&error))),
         },
         Command::Load(path) => {
             let shown = path.display().to_string();
-            match load(&engine, read, path).await {
+            match load(engine, read.clone(), path).await {
                 Ok(revision) => Notice::info(format!("Settings revision {revision} from {shown}")),
                 Err(error) => Notice::error(format!("Load {shown}: {}", chain(&error))),
             }
@@ -87,7 +91,8 @@ mod tests {
     async fn targets_are_accepted_and_the_snapshot_reports_the_outcome() {
         within_async(Duration::from_secs(5), async {
             let (handle, engine, log) = start(MemoryStore::with(fakes::settings())).await;
-            let set = |target| execute(handle.clone(), read(), Command::SetTarget(target));
+            let reader = read();
+            let set = |target| execute(&handle, &reader, Command::SetTarget(target));
             let mut snapshots = handle.snapshot();
 
             let on = set(LightingTarget::ScreenSync).await;
@@ -108,7 +113,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            let on = execute(handle.clone(), read(), Command::Power).await;
+            let on = execute(&handle, &reader, Command::Power).await;
             assert_eq!(on, Notice::info("Power requested"));
             snapshots
                 .wait_for(|snapshot| matches!(snapshot.session, SessionState::ScreenSync))
@@ -118,8 +123,8 @@ mod tests {
 
             let (handle, engine, _) = start(MemoryStore::new()).await;
             let notice = execute(
-                handle.clone(),
-                read(),
+                &handle,
+                &reader,
                 Command::SetTarget(LightingTarget::ScreenSync),
             )
             .await;
@@ -151,7 +156,8 @@ mod tests {
             ));
             let (handle, engine, log) = start(MemoryStore::with(settings)).await;
             let mut snapshots = handle.snapshot();
-            let power = || execute(handle.clone(), read(), Command::Power);
+            let reader = read();
+            let power = || execute(&handle, &reader, Command::Power);
             assert_eq!(power().await, Notice::info("Power requested"));
             snapshots
                 .wait_for(|snapshot| snapshot.control.waiting == Some(WaitingFor::Output))
@@ -186,7 +192,8 @@ mod tests {
                 r#"{ "capture": { "kind": "fake" }, "output": { "kind": "fake" } }"#,
             )
             .unwrap();
-            let load = |path| execute(handle.clone(), read(), Command::Load(path));
+            let reader = read();
+            let load = |path| execute(&handle, &reader, Command::Load(path));
             let next = handle.snapshot().borrow().revision.next();
             let loaded = load(path.clone()).await;
             assert_eq!(loaded.severity, Severity::Info, "{}", loaded.text);

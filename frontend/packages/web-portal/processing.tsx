@@ -13,7 +13,7 @@ import {
   processingLimits,
   styleLimits,
   type ProcessingEditor,
-  withCalibrations,
+  selectCalibration,
   useProcessingEditor,
 } from './live-processing';
 import { RowChoice, RowDisclosure } from './rows';
@@ -273,11 +273,7 @@ export function QuickPicture({
         names
         onChoose={(next) => {
           const id = next || undefined;
-          if (id !== active)
-            void live.commit(
-              withCalibrations(live.value, [...calibrations], id),
-              'processing.active_calibration',
-            );
+          if (id !== active) void selectCalibration(live, id);
         }}
       />
       <Problem failure={live.failure} retry={live.retry} />

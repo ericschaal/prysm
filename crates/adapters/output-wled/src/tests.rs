@@ -959,12 +959,11 @@ fn a_different_ddp_route_cannot_establish_local_ownership() {
     .state_only();
     assert_eq!(check(&mut observer), None);
     assert_eq!(observer.known_sender(), None);
-    assert_eq!(
-        observer
+    assert!(
+        !observer
             .observation()
             .unwrap()
-            .during_stream(observer.known_sender()),
-        crate::lifecycle::StreamDisplay::Unknown
+            .owns_stream(observer.known_sender())
     );
     device.check_request();
 }

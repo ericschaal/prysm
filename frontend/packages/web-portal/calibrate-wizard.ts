@@ -220,9 +220,6 @@ export function wizardReducer(
   action: WizardAction,
 ): WizardState {
   const { phase } = state;
-  const calibrating = phase.kind === 'calibrating' ? phase : null;
-  const change = (next: Partial<Calibrating>): WizardState =>
-    calibrating ? { ...state, phase: { ...calibrating, ...next } } : state;
   switch (action.type) {
     case 'sourceChosen':
       return phase.kind === 'start'
@@ -257,75 +254,6 @@ export function wizardReducer(
             problem: '',
           }
         : state;
-    case 'patternSeen':
-      return calibrating && !calibrating.seen ? change({ seen: true }) : state;
-    case 'requestSent': {
-      if (!calibrating) return state;
-      const { request } = calibrating;
-      const sending = request.kind === 'sending' ? request : null;
-      return {
-        ...change({
-          place: action.place,
-          seen: action.resume ? false : calibrating.seen,
-          request: {
-            kind: 'sending',
-            confirmed: sending?.confirmed ?? calibrating.place,
-            resuming: (sending?.resuming ?? false) || action.resume,
-          },
-        }),
-        problem: '',
-      };
-    }
-    case 'patternShown': {
-      if (calibrating?.request.kind !== 'sending') return state;
-      const request = calibrating.request;
-      return change({
-        request:
-          action.place === calibrating.place
-            ? { kind: 'idle' }
-            : { ...request, confirmed: action.place },
-      });
-    }
-    case 'requestFailed': {
-      if (
-        calibrating?.request.kind !== 'sending' ||
-        action.place !== calibrating.place
-      )
-        return state;
-      const request = calibrating.request;
-      return {
-        ...change({
-          place: request.confirmed,
-          request: { kind: 'idle' },
-          seen: request.resuming || calibrating.seen,
-        }),
-        problem: action.problem,
-      };
-    }
-    case 'named':
-      return calibrating
-        ? { ...change({ name: action.name }), problem: '' }
-        : state;
-    case 'confirmAsked':
-      return calibrating?.closing === null && !calibrating.confirming
-        ? change({ confirming: true })
-        : state;
-    case 'kept':
-      return calibrating?.closing === null && calibrating.confirming
-        ? change({ confirming: false })
-        : state;
-    case 'closingStarted':
-      return calibrating?.closing === null
-        ? change({ closing: action.how })
-        : state;
-    case 'closingFailed':
-      return calibrating && calibrating.closing !== null
-        ? change({ closing: null })
-        : state;
-    case 'ending':
-      return calibrating
-        ? { ...state, phase: { kind: 'ending', last: calibrating } }
-        : state;
     case 'ended':
       return phase.kind === 'ending'
         ? {
@@ -337,5 +265,66 @@ export function wizardReducer(
             },
           }
         : state;
+  }
+
+  if (phase.kind !== 'calibrating') return state;
+  const { request, closing } = phase;
+  const change = (
+    patch: Partial<Calibrating>,
+    problem = state.problem,
+  ): WizardState => ({ ...state, phase: { ...phase, ...patch }, problem });
+
+  switch (action.type) {
+    case 'patternSeen':
+      return phase.seen ? state : change({ seen: true });
+    case 'requestSent': {
+      const sending = request.kind === 'sending' ? request : null;
+      return change(
+        {
+          place: action.place,
+          seen: phase.seen && !action.resume,
+          request: {
+            kind: 'sending',
+            confirmed: sending?.confirmed ?? phase.place,
+            resuming: action.resume || sending?.resuming === true,
+          },
+        },
+        '',
+      );
+    }
+    case 'patternShown':
+      if (request.kind !== 'sending') return state;
+      return change({
+        request:
+          action.place === phase.place
+            ? { kind: 'idle' }
+            : { ...request, confirmed: action.place },
+      });
+    case 'requestFailed':
+      if (request.kind !== 'sending' || action.place !== phase.place)
+        return state;
+      return change(
+        {
+          place: request.confirmed,
+          request: { kind: 'idle' },
+          seen: request.resuming || phase.seen,
+        },
+        action.problem,
+      );
+    case 'named':
+      return change({ name: action.name }, '');
+    case 'confirmAsked':
+    case 'kept': {
+      const confirming = action.type === 'confirmAsked';
+      return closing === null && phase.confirming !== confirming
+        ? change({ confirming })
+        : state;
+    }
+    case 'closingStarted':
+      return closing === null ? change({ closing: action.how }) : state;
+    case 'closingFailed':
+      return closing === null ? state : change({ closing: null });
+    case 'ending':
+      return { ...state, phase: { kind: 'ending', last: phase } };
   }
 }

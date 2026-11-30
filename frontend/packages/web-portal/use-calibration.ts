@@ -145,23 +145,22 @@ export function useCalibration(leave: () => void) {
       return;
     }
     live.reload();
+    await dismissPattern();
+    dispatch({ type: 'startFailed', problem: '', unconfirmed: started });
+  }
+
+  async function dismissPattern() {
     try {
       await setCalibration(null);
     } catch {
       // The engine ends it by itself after ten minutes.
     }
-    dispatch({ type: 'startFailed', problem: '', unconfirmed: started });
   }
 
   async function end(title: string, message: string) {
     dispatch({ type: 'ending' });
-    // A pattern still on its way must not show after the end.
     await patterns.settle();
-    try {
-      await setCalibration(null);
-    } catch {
-      // The engine ends it by itself after ten minutes.
-    }
+    await dismissPattern();
     dispatch({ type: 'ended', title, message });
   }
 
@@ -179,18 +178,8 @@ export function useCalibration(leave: () => void) {
           ? { ...calibration, name: final }
           : calibration,
       );
-      const value = withCalibrations(
-        live.value,
-        renamed,
-        live.value.active_calibration,
-      );
-      const saved = await live.commit(value);
-      // Not saved, or deleted elsewhere meanwhile (the page then says so):
-      // nothing is finished.
-      const kept = saved?.calibrations?.some(
-        (calibration) => calibration.id === draft.id,
-      );
-      if (!kept) {
+      const saved = await live.commit({ ...live.value, calibrations: renamed });
+      if (!saved?.calibrations?.some(({ id }) => id === draft.id)) {
         dispatch({ type: 'closingFailed' });
         return;
       }

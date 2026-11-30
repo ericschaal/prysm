@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import type { ApplicationRuntime, Connection } from '@prysm/application-state';
 
+export { useLightingRequest } from './lighting-request';
+
 const noSubscription = () => () => {};
 const noConnection = () => null;
 

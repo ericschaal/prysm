@@ -18,7 +18,7 @@ use std::time::Instant;
 
 mod phase;
 mod recovery;
-use phase::{Phase, Report, Run, Sent, Stopping, Then};
+use phase::{Phase, Report, Run, Sent, Stopping, Then, WorkerUpdate};
 use recovery::{After, WorkerStage, after, fail_fast};
 
 pub const LOG_LINES: usize = 20;
@@ -346,29 +346,36 @@ impl Machine {
             self.phase = Phase::Idle;
             return;
         };
-        let arguments = match worker {
-            WantedWorker::Full(args) => args.to_args(),
-            WantedWorker::Slim(prysm) => SlimArgs {
-                prysm: prysm.clone(),
+        let (arguments, report) = match worker {
+            WantedWorker::Full(args) => (
+                args.to_args(),
+                Report::Full {
+                    sent: 0,
+                    status: None,
+                },
+            ),
+            WantedWorker::Slim(prysm) => {
+                let args = SlimArgs {
+                    prysm: prysm.clone(),
+                };
+                (args.to_args(), Report::Slim(Default::default()))
             }
-            .to_args(),
         };
-        if let Package::Full { args, .. } = &mut self.package {
-            args.startup = Startup::ObserveOutput;
-        }
-        if stage == WorkerStage::Restarting
-            && let Package::Full {
-                target: LightingTarget::ScreenSync,
-                target_pending,
-                ..
-            } = &mut self.package
+        if let Package::Full {
+            args,
+            target,
+            target_pending,
+        } = &mut self.package
         {
-            target_pending.get_or_insert(TargetRequest::RecoverSync);
+            args.startup = Startup::ObserveOutput;
+            if stage == WorkerStage::Restarting && *target == LightingTarget::ScreenSync {
+                target_pending.get_or_insert(TargetRequest::RecoverSync);
+            }
         }
         effects.push(Effect::Spawn(arguments));
         self.phase = Phase::Running(Run {
             heard: now,
-            report: Report::new(&self.package),
+            report,
             stage,
             ended: None,
         });
@@ -541,34 +548,16 @@ impl Machine {
             }
             Phase::Idle | Phase::Asking(_) | Phase::LetGo(..) => return,
         };
-        run.heard = now;
-        match event {
-            Event::Status(status) => self.report(status, now, effects),
-            Event::Initialized {} if run.ended.is_none() => run.stage = WorkerStage::Stable,
-            Event::Initialized {} => {}
-            Event::Failed(failure) => {
-                if run.ended.is_none() {
-                    run.ended = Some(failure);
-                }
+        let current = match run.receive(event, now) {
+            WorkerUpdate::NoAction => return,
+            WorkerUpdate::CurrentFull(current) => current,
+            WorkerUpdate::WrongPackage => {
+                return self.broken_link(
+                    "the worker reported the other package's status".into(),
+                    now,
+                    effects,
+                );
             }
-        }
-    }
-
-    /// A full worker's failure that requires a new process stops it.
-    /// Other reports leave the worker running.
-    fn report(&mut self, status: WorkerStatus, now: Instant, effects: &mut Vec<Effect>) {
-        let Phase::Running(run) = &mut self.phase else {
-            return;
-        };
-        if run.ended.is_some() {
-            return;
-        }
-        if !run.report.keep(status) {
-            let why = "the worker reported the other package's status";
-            return self.broken_link(why.into(), now, effects);
-        }
-        let Some(current) = run.report.current_full() else {
-            return;
         };
         if let Package::Full { target, .. } = &mut self.package {
             *target = current.target;

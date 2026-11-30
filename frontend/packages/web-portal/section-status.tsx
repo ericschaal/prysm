@@ -1,32 +1,8 @@
-import { useRef, type RefObject } from 'react';
 import type { AdapterSide, PreviewClient } from '@prysm/application-client';
-import { usePageVisible } from './live-colors';
 import { LightsIcon, VideoIcon } from './path-icons';
 import { drawPicture } from './preview-canvas';
 import { usePreviewStream } from './preview-stream';
 import type { Status } from './section-state';
-
-/** The live picture's size, while it streams into `canvasRef`. */
-function usePictureSize(
-  client: PreviewClient | undefined,
-  active: boolean,
-  canvasRef: RefObject<HTMLCanvasElement | null>,
-) {
-  const visible = usePageVisible();
-  const view = usePreviewStream(
-    client ?? idlePreview,
-    !!client && active && visible,
-    0,
-    canvasRef,
-    drawPicture,
-  );
-  return view.kind === 'frame' ? view.source : null;
-}
-
-/** Stands in while there is no preview client; never opened. */
-const idlePreview: PreviewClient = {
-  preview: () => Promise.reject(new Error('No preview.')),
-};
 
 export function SectionStatus({
   section,
@@ -42,12 +18,14 @@ export function SectionStatus({
   hint?: string;
   brief?: boolean;
 }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const picture = !!status.picture;
-  const size = usePictureSize(preview, picture, canvasRef);
-  const showing = picture && size !== null;
+  const { canvasRef, view } = usePreviewStream(
+    preview,
+    !!status.picture,
+    drawPicture,
+  );
+  const showing = !!status.picture && view.kind === 'frame';
   const mark = section === 'capture' ? <VideoIcon /> : <LightsIcon />;
-  const detail = picture && size ? `${size} · ${status.detail}` : status.detail;
+  const detail = showing ? `${view.source} · ${status.detail}` : status.detail;
   const more = brief
     ? []
     : [status.details, hint].filter((line) => line !== undefined);

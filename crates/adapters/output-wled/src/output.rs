@@ -9,8 +9,8 @@ use crate::{LedCounts, WledSettings};
 use prysm_core::EdgeColors;
 use prysm_ports::{
     Candidate, DeviceReport, Error, Hangup, IdleMode, LedOutput, OpenFailure, OpenIntent,
-    OutputDisplay, OutputFactory, OutputObservationState, OutputOpen, OutputRelease, Power,
-    Readiness, Result, ValidationError, system_lookup,
+    OutputFactory, OutputObservationState, OutputOpen, OutputRelease, Power, Readiness, Result,
+    ValidationError, system_lookup,
 };
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
@@ -184,12 +184,7 @@ impl OutputFactory for Wled {
                 let observed = device
                     .observe(readiness, stop)
                     .map_err(OpenFailure::Untouched)?;
-                let mut output = observed.output();
-                if output.display == OutputDisplay::Override {
-                    return Ok(OutputOpen::Handoff(output));
-                }
-                if intent == OpenIntent::IfIdle && observed.realtime {
-                    output.display = OutputDisplay::Live;
+                if let Some(output) = observed.handoff(intent) {
                     return Ok(OutputOpen::Handoff(output));
                 }
                 StateRequest::POWER_ON
@@ -321,9 +316,7 @@ impl LedOutput for WledOutput {
         let deadline = Deadline::after(IDLE_LIMIT);
         let status = device.observe(deadline.earlier(IDLE_LIMIT / 2), stop);
         let own_sender = own_sender.filter(|sender| route_address(device.ddp) == Some(*sender));
-        if !status
-            .is_ok_and(|state| state.during_stream(own_sender) == lifecycle::StreamDisplay::Ours)
-        {
+        if !status.is_ok_and(|state| state.owns_stream(own_sender)) {
             return Ok(());
         }
         device

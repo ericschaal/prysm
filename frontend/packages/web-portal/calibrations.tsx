@@ -5,6 +5,7 @@ import { CheckboxField, FieldMessage, NameField } from './fields';
 import { FieldScopeProvider } from './form';
 import {
   editCalibration,
+  selectCalibration,
   type ProcessingEditor,
   withCalibrations,
 } from './live-processing';
@@ -204,14 +205,7 @@ export function CalibrationPage({
               help="Its correction shows on the lights. Off: no correction."
               checked={inUse}
               onChange={(on) =>
-                void live.commit(
-                  withCalibrations(
-                    live.value,
-                    calibrations,
-                    on ? id : undefined,
-                  ),
-                  'processing.active_calibration',
-                )
+                void selectCalibration(live, on ? id : undefined)
               }
             />
           </RowSwitch>

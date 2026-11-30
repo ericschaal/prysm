@@ -1,28 +1,8 @@
 import type { Failure } from '@prysm/contracts/application';
 
-/** Recovery after the application state stream fails. */
-export const streamStep: Record<Failure['kind'], 'reconnect' | 'stop'> = {
-  unavailable: 'reconnect',
-  forbidden: 'stop',
-  internal: 'stop',
-  busy: 'stop',
-  not_found: 'stop',
-  method_not_allowed: 'stop',
-  bad_request: 'stop',
-  request_timeout: 'stop',
-  payload_too_large: 'stop',
-  unsupported_media_type: 'stop',
-  upgrade_required: 'stop',
-  invalid: 'stop',
-  stale_revision: 'stop',
-  adapter: 'stop',
-  needs_screen_sync: 'stop',
-  faulted: 'stop',
-};
-
 /** The failure that stopped observation, or null while the stream can reconnect. */
 export function terminalStreamFailure(error: Failure | null | undefined) {
-  return error && streamStep[error.kind] !== 'reconnect' ? error : null;
+  return error && error.kind !== 'unavailable' ? error : null;
 }
 
 /** Retry delay in milliseconds, starting at attempt zero after the last event. */

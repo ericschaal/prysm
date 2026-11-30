@@ -32,7 +32,7 @@
 use crate::classify::{self, Cause};
 use crate::ddp::{Gamma, Transfer, route_address};
 use crate::http::{self, RequestError};
-use crate::lifecycle::WledObservation;
+use crate::lifecycle::{Display, WledObservation};
 use prysm_ports::{DeviceBrightness, DeviceReport, OutputIssue, Power, chain};
 use serde::Deserialize;
 use socket2::{Domain, Protocol, Socket, Type};
@@ -376,20 +376,17 @@ pub(crate) struct Status {
 impl Status {
     pub(crate) fn observation(&self) -> WledObservation {
         let power = if self.state.on { Power::On } else { Power::Off };
-        let ddp = self.info.live
-            && self
-                .info
-                .lm
-                .as_deref()
-                .is_some_and(|mode| mode.eq_ignore_ascii_case("DDP"));
-        let realtime = self.info.live && self.info.lm.as_deref() != Some("");
-        WledObservation {
-            power,
-            overridden: self.state.lor != 0,
-            ddp,
-            realtime,
-            sender: self.info.lip,
-        }
+        let mode = self.info.lm.as_deref();
+        let display = if self.state.lor != 0 {
+            Display::Override
+        } else if !self.info.live || mode == Some("") {
+            Display::Idle
+        } else if mode.is_some_and(|mode| mode.eq_ignore_ascii_case("DDP")) {
+            Display::Ddp(self.info.lip)
+        } else {
+            Display::OtherStream(self.info.lip)
+        };
+        WledObservation { power, display }
     }
 }
 

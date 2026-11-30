@@ -2,7 +2,7 @@
 
 use crate::observe::Status;
 use prysm_ports::{
-    Error, Escalation, OutputDisplay, OutputIssue, OutputObservation, Power, Readiness,
+    Error, Escalation, OpenIntent, OutputDisplay, OutputIssue, OutputObservation, Power, Readiness,
 };
 use std::net::IpAddr;
 
@@ -10,10 +10,15 @@ use std::net::IpAddr;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WledObservation {
     pub(crate) power: Power,
-    pub(crate) overridden: bool,
-    pub(crate) ddp: bool,
-    pub(crate) realtime: bool,
-    pub(crate) sender: Option<IpAddr>,
+    pub(crate) display: Display,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Display {
+    Idle,
+    Override,
+    Ddp(Option<IpAddr>),
+    OtherStream(Option<IpAddr>),
 }
 
 impl WledObservation {
@@ -28,12 +33,10 @@ impl WledObservation {
     /// Report physical power and display facts without exposing WLED details.
     #[must_use]
     pub const fn output(self) -> OutputObservation {
-        let display = if self.overridden {
-            OutputDisplay::Override
-        } else if self.ddp {
-            OutputDisplay::Live
-        } else {
-            OutputDisplay::Idle
+        let display = match self.display {
+            Display::Override => OutputDisplay::Override,
+            Display::Ddp(_) => OutputDisplay::Live,
+            Display::Idle | Display::OtherStream(_) => OutputDisplay::Idle,
         };
         OutputObservation {
             power: self.power,
@@ -41,52 +44,35 @@ impl WledObservation {
         }
     }
 
-    /// Interpret a status while streaming, after the live command succeeded.
-    /// Supply the address this session knows WLED sees for its own packets.
-    #[must_use]
-    pub fn during_stream(self, own_sender: Option<IpAddr>) -> StreamDisplay {
-        match (
-            self.power,
-            self.overridden,
-            self.realtime,
-            self.sender,
-            own_sender,
-        ) {
-            (_, true, _, _, _) => StreamDisplay::HandOff,
-            (Power::On, false, true, Some(sender), Some(ours)) if sender != ours => {
-                StreamDisplay::Contended
-            }
-            (Power::On, false, true, Some(_), Some(_)) if self.ddp => StreamDisplay::Ours,
-            _ => StreamDisplay::Unknown,
-        }
+    pub fn handoff(self, intent: OpenIntent) -> Option<OutputObservation> {
+        let display = match (self.display, intent) {
+            (Display::Override, OpenIntent::Resume | OpenIntent::IfIdle) => OutputDisplay::Override,
+            (Display::Ddp(_) | Display::OtherStream(_), OpenIntent::IfIdle) => OutputDisplay::Live,
+            _ => return None,
+        };
+        Some(OutputObservation {
+            power: self.power,
+            display,
+        })
+    }
+
+    pub fn owns_stream(self, own_sender: Option<IpAddr>) -> bool {
+        self.power == Power::On
+            && matches!(self.display, Display::Ddp(Some(sender)) if Some(sender) == own_sender)
     }
 
     pub(crate) fn issue(self, own_sender: Option<IpAddr>) -> Option<OutputIssue> {
         if self.power == Power::Off {
             return Some(OutputIssue::Off);
         }
-        if self.overridden {
-            return Some(OutputIssue::Overridden);
+        match self.display {
+            Display::Override => Some(OutputIssue::Overridden),
+            Display::Idle => Some(OutputIssue::NotLive),
+            Display::Ddp(sender) | Display::OtherStream(sender) => {
+                (sender? != own_sender?).then_some(OutputIssue::OtherSender)
+            }
         }
-        if !self.realtime {
-            return Some(OutputIssue::NotLive);
-        }
-        (self.during_stream(own_sender) == StreamDisplay::Contended)
-            .then_some(OutputIssue::OtherSender)
     }
-}
-
-/// The action or diagnostic from a streaming observation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StreamDisplay {
-    /// WLED explicitly overrides the stream. Stop DDP and hand off to Effects.
-    HandOff,
-    /// The observed sender matches this session.
-    Ours,
-    /// Another DDP sender controls the display.
-    Contended,
-    /// The observation cannot establish the current controller.
-    Unknown,
 }
 
 /// Classify an adapter failure from its existing typed recovery decision.
@@ -143,13 +129,28 @@ mod tests {
     fn streaming_display_distinguishes_override_external_and_idle() {
         for lor in [1, 2] {
             let seen = state(true, lor, "DDP", "");
-            assert_eq!(seen.during_stream(Some(OURS)), StreamDisplay::HandOff);
+            assert_eq!(seen.issue(Some(OURS)), Some(OutputIssue::Overridden));
         }
 
         let idle = state(true, 0, "", "");
         let external = state(true, 0, "DDP", "127.0.0.2");
-        assert_eq!(external.during_stream(Some(OURS)), StreamDisplay::Contended);
-        assert_eq!(idle.during_stream(Some(OURS)), StreamDisplay::Unknown);
+        assert_eq!(external.issue(Some(OURS)), Some(OutputIssue::OtherSender));
+        assert_eq!(idle.issue(Some(OURS)), Some(OutputIssue::NotLive));
+    }
+
+    #[test]
+    fn a_live_stream_without_a_protocol_is_protected_on_wake() {
+        let stream = WledObservation::parse(
+            br#"{"state":{"on":true},"info":{"live":true,"lip":"127.0.0.1"}}"#,
+        )
+        .unwrap();
+        assert_eq!(stream.output().display, OutputDisplay::Idle);
+        assert_eq!(
+            stream.handoff(OpenIntent::IfIdle).unwrap().display,
+            OutputDisplay::Live
+        );
+        assert_eq!(stream.handoff(OpenIntent::Resume), None);
+        assert!(!stream.owns_stream(Some(OURS)));
     }
 
     #[test]
@@ -157,13 +158,10 @@ mod tests {
         let ours = state(true, 0, "DDP", "127.0.0.1");
         let external = state(true, 0, "DDP", "127.0.0.2");
         let override_state = state(true, 2, "DDP", "127.0.0.1");
-        assert_eq!(ours.during_stream(Some(OURS)), StreamDisplay::Ours);
-        assert_eq!(ours.during_stream(None), StreamDisplay::Unknown);
-        assert_eq!(external.during_stream(Some(OURS)), StreamDisplay::Contended);
-        assert_eq!(
-            override_state.during_stream(Some(OURS)),
-            StreamDisplay::HandOff
-        );
+        assert!(ours.owns_stream(Some(OURS)));
+        assert!(!ours.owns_stream(None));
+        assert!(!external.owns_stream(Some(OURS)));
+        assert!(!override_state.owns_stream(Some(OURS)));
     }
 
     #[test]

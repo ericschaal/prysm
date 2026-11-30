@@ -56,8 +56,8 @@ pub(super) fn after(stage: WorkerStage, failure: Failure) -> After {
 
 impl Run {
     pub(super) fn after_disconnect(&self, message: String) -> After {
-        if let Some(failure) = self.ended.as_ref().or_else(|| self.report.failure()) {
-            return after(self.stage, failure.clone());
+        if let Some(recovery) = self.reported_recovery() {
+            return recovery;
         }
         match self.stage {
             WorkerStage::Stable => After::Restart(message),

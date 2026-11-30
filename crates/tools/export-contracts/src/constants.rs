@@ -1,6 +1,6 @@
 //! Server-known values the frontends use as they are, so they keep no copy:
 //! generated into `@prysm/contracts/constants` as `export const` values.
-use prysm_ports::{Processing, Style, StyleValues};
+use prysm_ports::{CorrectionControls, Processing, Style, StyleValues};
 use prysm_protocol::schema::OpenApi;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -14,6 +14,7 @@ pub fn serialized(documents: &BTreeMap<&str, OpenApi>) -> serde_json::Result<Val
     Ok(json!({
         "builtInStyles": shortest(&built_in_styles())?,
         "captureDefaults": capture_defaults(documents)?,
+        "noCorrection": CorrectionControls::default(),
         "processingMaxima": processing_maxima(),
     }))
 }

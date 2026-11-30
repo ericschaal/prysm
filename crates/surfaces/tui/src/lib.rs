@@ -50,9 +50,7 @@ mod screen;
 mod video;
 mod view;
 
-use futures::FutureExt;
-use futures::future::{BoxFuture, Fuse, FusedFuture};
-use input::Notice;
+use futures::future::BoxFuture;
 use prysm_ports::{Error, Result, Settings};
 use prysm_runtime::{EngineHandle, Shutdown, Surface};
 use screen::{Exit, Feed, ScreenThread};
@@ -118,32 +116,21 @@ impl Tui {
             preview: engine.preview(),
             commands,
             notices,
-            terminal: self.terminal.clone(),
+            terminal: self.terminal,
         })?;
-        // The command being executed; terminated while none is.
-        let mut running: Fuse<BoxFuture<'static, Notice>> = Fuse::terminated();
-        let ended = loop {
-            tokio::select! {
-                () = shutdown.requested() => break None,
-                ended = &mut screen.done => break Some(ended),
-                Some(command) = queued.recv(), if running.is_terminated() => {
-                    running = command::execute(engine.clone(), self.read.clone(), command)
-                        .boxed()
-                        .fuse();
-                }
-                notice = &mut running, if !running.is_terminated() => {
-                    let _ = notify.send(notice);
-                }
+        let run_commands = async {
+            while let Some(command) = queued.recv().await {
+                let notice = command::execute(&engine, &self.read, command).await;
+                let _ = notify.send(notice);
             }
         };
-        // An unfinished command is dropped; the engine completes or discards it.
-        drop(running);
-        let ended = match ended {
-            Some(ended) => ended,
-            None => {
+        let ended = tokio::select! {
+            ended = &mut screen.done => ended,
+            () = shutdown.requested() => {
                 screen.request_stop();
                 (&mut screen.done).await
             }
+            () = run_commands => (&mut screen.done).await,
         };
         match ended.map_err(|_| Error::Panicked("terminal surface"))?? {
             Exit::Quit => {

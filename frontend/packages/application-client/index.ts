@@ -40,12 +40,7 @@ export type {
 };
 export { consumeStream, type EventStream } from './stream';
 export { same } from './same';
-export {
-  reconnectDelayMs,
-  STALE_MS,
-  streamStep,
-  terminalStreamFailure,
-} from './recovery';
+export { reconnectDelayMs, STALE_MS, terminalStreamFailure } from './recovery';
 
 export type Input = NonNullable<ApplicationStateReading['input']>;
 export type DeviceReport = ApplicationStateReading['device'];

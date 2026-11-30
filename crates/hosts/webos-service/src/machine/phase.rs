@@ -1,8 +1,7 @@
 //! Where the worker is, with what is valid only there.
-use super::Package;
 use super::recovery::{After, WorkerStage, after};
 use crate::state::{Asked, FullWorker, Problem, SlimWorker};
-use prysm_webos_link::{Failure, Fix, FullStatus, KILL_AFTER, SlimStatus, WorkerStatus};
+use prysm_webos_link::{Event, Failure, Fix, FullStatus, KILL_AFTER, SlimStatus, WorkerStatus};
 use std::time::Instant;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,7 +87,34 @@ pub(super) struct Run {
     pub(super) ended: Option<Failure>,
 }
 
+pub(super) enum WorkerUpdate<'a> {
+    NoAction,
+    CurrentFull(&'a FullStatus),
+    WrongPackage,
+}
+
 impl Run {
+    /// Record the heartbeat and return the supervisor action for this event.
+    pub(super) fn receive(&mut self, event: Event, now: Instant) -> WorkerUpdate<'_> {
+        self.heard = now;
+        if self.ended.is_some() {
+            return WorkerUpdate::NoAction;
+        }
+        match (&mut self.report, event) {
+            (_, Event::Initialized {}) => self.stage = WorkerStage::Stable,
+            (_, Event::Failed(failure)) => self.ended = Some(failure),
+            (Report::Slim(kept), Event::Status(WorkerStatus::Slim(slim))) => *kept = slim,
+            (Report::Full { status, .. }, Event::Status(WorkerStatus::Full(full))) => {
+                *status = Some(full);
+                if let Some(current) = self.report.current_full() {
+                    return WorkerUpdate::CurrentFull(current);
+                }
+            }
+            (_, Event::Status(_)) => return WorkerUpdate::WrongPackage,
+        }
+        WorkerUpdate::NoAction
+    }
+
     pub(super) fn standby_intent(&self) -> prysm_ports::Startup {
         use prysm_ports::{LightingTarget, Startup};
         let Some(status) = self.report.current_full() else {
@@ -106,11 +132,18 @@ impl Run {
     /// What it asks of the person while it runs: why its run ends, else
     /// its report's failure (full; a slim worker's are its link's own).
     pub(super) fn problem(&self) -> Option<Problem> {
-        let failure = self.ended.as_ref().or_else(|| self.report.failure())?;
-        match after(self.stage, failure.clone()) {
+        match self.reported_recovery()? {
             After::Restart(_) => None,
             After::GiveUp(problem) | After::Ask(problem) => Some(problem),
         }
+    }
+
+    pub(super) fn reported_recovery(&self) -> Option<After> {
+        let failure = self
+            .ended
+            .as_ref()
+            .or_else(|| self.report.current_full()?.failure.as_ref())?;
+        Some(after(self.stage, failure.clone()))
     }
 }
 
@@ -168,38 +201,10 @@ pub(super) enum Report {
         sent: u64,
         status: Option<FullStatus>,
     },
-    Slim(Option<SlimStatus>),
+    Slim(SlimStatus),
 }
 
 impl Report {
-    /// Nothing reported yet by a worker of `package`.
-    pub(super) fn new(package: &Package) -> Self {
-        match package {
-            Package::Full { .. } => Self::Full {
-                sent: 0,
-                status: None,
-            },
-            Package::Slim { .. } => Self::Slim(None),
-        }
-    }
-
-    /// Keep `status`; `false` (and nothing kept) when it is the other
-    /// package's.
-    pub(super) fn keep(&mut self, status: WorkerStatus) -> bool {
-        match (self, status) {
-            (Self::Full { status: kept, .. }, WorkerStatus::Full(status)) => *kept = Some(status),
-            (Self::Slim(kept), WorkerStatus::Slim(status)) => *kept = Some(status),
-            (Self::Full { .. }, WorkerStatus::Slim(_)) | (Self::Slim(_), WorkerStatus::Full(_)) => {
-                return false;
-            }
-        }
-        true
-    }
-
-    pub(super) fn failure(&self) -> Option<&Failure> {
-        self.current_full()?.failure.as_ref()
-    }
-
     /// The full report that has applied the last command sent to this worker.
     pub(super) fn current_full(&self) -> Option<&FullStatus> {
         match self {
@@ -221,7 +226,7 @@ impl Report {
     pub(super) fn slim(&self) -> Option<&SlimStatus> {
         match self {
             Self::Full { .. } => None,
-            Self::Slim(status) => status.as_ref(),
+            Self::Slim(status) => Some(status),
         }
     }
 }

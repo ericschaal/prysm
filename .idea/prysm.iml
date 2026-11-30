@@ -81,8 +81,58 @@
       <sourceFolder url="file://$MODULE_DIR$/v1/adapters/h264-rvenc-sys/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/v1/adapters/h264/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/v1/adapters/h264/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/capture-device-sys/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/capture-device-sys/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/capture-device/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/capture-file/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/capture-remote/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/capture-remote/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/capture-remote/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/capture-webos-sys/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/capture-webos/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/h264-rvenc-sys/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/h264/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/h264/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/output-wled/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/output-wled/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/settings-file/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/webos-library-sys/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/adapters/webos-luna-sys/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/engine/core/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/engine/core/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/engine/logging/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/engine/ports/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/engine/processor/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/engine/processor/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/engine/processor/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/engine/protocol/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/engine/runtime/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/engine/runtime/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/engine/runtime/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/engine/version/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/engine/webos-link/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/hosts/common/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/hosts/headless/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/hosts/headless/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/hosts/headless/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/hosts/tui/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/hosts/tui/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/hosts/webos-service/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/hosts/webos-service/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/hosts/webos-slim/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/hosts/webos-slim/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/hosts/webos/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/hosts/webos/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/surfaces/tui/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/surfaces/web-portal/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/surfaces/web-portal/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/tools/export-contracts/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/tools/testkit/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/tools/xtask/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/engine/ports/tests" isTestSource="true" />
       <excludeFolder url="file://$MODULE_DIR$/target" />
       <excludeFolder url="file://$MODULE_DIR$/v1/target" />
+      <excludeFolder url="file://$MODULE_DIR$/scripts/acceptance/.venv" />
     </content>
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />

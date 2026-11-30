@@ -6,7 +6,6 @@ import type {
 } from '@prysm/application-client';
 import type { LedEdges } from './adapters';
 import { LedDrawing } from './led-drawing';
-import { usePageVisible } from './live-colors';
 import { drawPreview } from './preview-canvas';
 import { usePreviewStream, type PreviewView } from './preview-stream';
 
@@ -99,15 +98,12 @@ export function PreviewDrawing({
 }) {
   const [playing, setPlaying] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const visible = usePageVisible();
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const toggleRef = useRef<HTMLButtonElement | null>(null);
-  const view = usePreviewStream(
+  const { canvasRef, view } = usePreviewStream(
     source.client,
-    playing && visible && source.online,
-    attempt,
-    canvasRef,
+    playing && source.online,
     drawPreview,
+    attempt,
   );
   const retry = (
     <button
