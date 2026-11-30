@@ -1,5 +1,5 @@
 use crate::surface::Surfaces;
-use crate::{Engine, EngineHandle, Surface};
+use crate::{Engine, EngineHandle, Startup, Surface};
 use futures::StreamExt;
 use futures::stream::FuturesUnordered;
 use prysm_ports::{
@@ -41,6 +41,7 @@ impl Prysm {
             surfaces: Vec::new(),
             stop_deadline: STOP_DEADLINE,
             shutdown_grace: None,
+            startup: Startup::ObserveOutput,
         }
     }
 }
@@ -51,9 +52,16 @@ pub struct Builder {
     surfaces: Vec<Box<dyn Surface>>,
     stop_deadline: Duration,
     shutdown_grace: Option<Duration>,
+    startup: Startup,
 }
 
 impl Builder {
+    #[must_use]
+    pub fn startup(mut self, startup: Startup) -> Self {
+        self.startup = startup;
+        self
+    }
+
     #[must_use]
     pub fn source(mut self, factory: impl SourceFactory) -> Self {
         self.registry.add_source(factory);
@@ -108,7 +116,7 @@ impl Builder {
     /// Settings could not be loaded, or the session could not be stopped cleanly.
     pub async fn run(self, shutdown: impl Future<Output = ()>) -> Result<()> {
         let (engine, owner): (EngineHandle, Engine) =
-            Engine::start(self.registry, self.store, self.stop_deadline).await?;
+            Engine::start_with(self.registry, self.store, self.stop_deadline, self.startup).await?;
         let owner = owner.shutdown_grace(self.shutdown_grace.unwrap_or(self.stop_deadline));
         let mut surfaces = Surfaces::spawn(self.surfaces, &engine);
         // Reports waiting for room in the engine's mailbox, so a full one

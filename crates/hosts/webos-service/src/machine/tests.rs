@@ -41,10 +41,15 @@ fn slim(preferences: Preferences) -> Machine {
 }
 
 fn spawn_full() -> Effect {
+    spawn_full_with(Startup::ObserveOutput)
+}
+
+fn spawn_full_with(startup: Startup) -> Effect {
     Effect::Spawn(
         FullArgs {
             settings: "/s.json".into(),
             listen: "0.0.0.0:8787".parse().unwrap(),
+            startup,
         }
         .to_args(),
     )
@@ -222,6 +227,65 @@ fn full_runs_while_awake_and_gates_video_on_active() {
         full_state(&m.state()).1,
         FullWorker::Running { .. }
     ));
+}
+
+#[test]
+fn standby_carries_the_acknowledged_request_to_the_next_worker() {
+    for (target, wake) in [
+        (LightingTarget::ScreenSync, Startup::ResumeScreenSync),
+        (LightingTarget::Off, Startup::StayOff),
+        (LightingTarget::Effects, Startup::ObserveOutput),
+    ] {
+        let (mut machine, now) = (full(), Instant::now());
+        script(
+            &mut machine,
+            now,
+            vec![
+                (0, Pw(Active), vec![spawn_full(), video(Video::Unknown)]),
+                (1, status(target), vec![]),
+                (
+                    2,
+                    Pw(Asleep),
+                    vec![video(Video::Unavailable), Effect::Terminate],
+                ),
+                (3, Pw(Active), vec![]),
+                (
+                    4,
+                    Exited(Exit::Code(0)),
+                    vec![spawn_full_with(wake), video(Video::Unknown)],
+                ),
+            ],
+        );
+    }
+}
+
+#[test]
+fn off_during_standby_replaces_the_interrupted_request() {
+    let (mut machine, now) = (full(), Instant::now());
+    script(
+        &mut machine,
+        now,
+        vec![
+            (0, Pw(Active), vec![spawn_full(), video(Video::Unknown)]),
+            (1, status(LightingTarget::ScreenSync), vec![]),
+            (
+                2,
+                Pw(Asleep),
+                vec![video(Video::Unavailable), Effect::Terminate],
+            ),
+            (3, Target(LightingTarget::Off), vec![]),
+            (4, Exited(Exit::Code(0)), vec![]),
+            (
+                5,
+                Pw(Active),
+                vec![
+                    spawn_full(),
+                    send_target(LightingTarget::Off, 1),
+                    video(Video::Unknown),
+                ],
+            ),
+        ],
+    );
 }
 
 #[test]

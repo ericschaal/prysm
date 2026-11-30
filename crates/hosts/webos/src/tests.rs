@@ -4,11 +4,11 @@ use prysm_ports::{
     AdapterSettings, Error, LightingMode, LightingTarget, Result, SessionPhase, Settings,
     SettingsStore,
 };
-use prysm_runtime::Prysm;
 use prysm_runtime::fakes::{
     self, CallLog, FakeDisplay, FakeOutputSettings, FakeOutputs, FakeSourceSettings, FakeSources,
     MemoryStore,
 };
+use prysm_runtime::{Prysm, Startup};
 use prysm_webos_link::worker::{Link, Peer, Stop};
 use prysm_webos_link::{Command, Escalation, Event, FullStatus, Video, WorkerStatus};
 use std::sync::{Arc, Mutex};
@@ -51,12 +51,24 @@ fn start_timed(
     portal: &Arc<Mutex<Option<String>>>,
     heartbeat: Duration,
 ) -> (Peer, VideoSignal, CallLog, Running) {
-    run_link(MemoryStore::with(settings), initial, portal, heartbeat)
+    let host = run_link(
+        MemoryStore::with(settings),
+        Startup::ObserveOutput,
+        portal,
+        heartbeat,
+    );
+    if initial != LightingTarget::Off {
+        host.0.send(Command::Target {
+            target: initial,
+            sequence: 0,
+        });
+    }
+    host
 }
 
 fn run_link(
     store: MemoryStore,
-    initial: LightingTarget,
+    startup: Startup,
     portal: &Arc<Mutex<Option<String>>>,
     heartbeat: Duration,
 ) -> (Peer, VideoSignal, CallLog, Running) {
@@ -71,15 +83,10 @@ fn run_link(
         Box::new(move || portal.lock().unwrap().clone()),
     )
     .with_heartbeat(heartbeat);
-    if initial != LightingTarget::Off {
-        peer.send(Command::Target {
-            target: initial,
-            sequence: 0,
-        });
-    }
     let (sources, outputs) = (FakeSources(log.clone()), FakeOutputs(log.clone()));
     let task = tokio::spawn(async move {
         let result = Prysm::builder(store)
+            .startup(startup)
             .source(sources)
             .output(outputs)
             .surface(surface)
@@ -432,7 +439,7 @@ async fn boot_respects_an_override_before_any_explicit_selection() {
     let portal = Arc::new(Mutex::new(Some(PORTAL.into())));
     let (mut peer, _, log, task) = run_link(
         store,
-        LightingTarget::Off,
+        Startup::ObserveOutput,
         &portal,
         Duration::from_millis(40),
     );
@@ -468,7 +475,7 @@ async fn resume_requests_the_engines_persisted_mode() {
     let portal = Arc::new(Mutex::new(Some(PORTAL.into())));
     let (mut peer, _, log, task) = run_link(
         store,
-        LightingTarget::Off,
+        Startup::ObserveOutput,
         &portal,
         Duration::from_millis(40),
     );
@@ -488,6 +495,50 @@ async fn resume_requests_the_engines_persisted_mode() {
 }
 
 #[tokio::test]
+async fn waking_with_idle_lights_resumes_frames_and_a_live_sender_keeps_the_output() {
+    for display in [FakeDisplay::Off, FakeDisplay::Live] {
+        let store = MemoryStore::with(Settings {
+            output: Some(AdapterSettings::new(
+                "fake",
+                &FakeOutputSettings {
+                    startup: Some(display),
+                    ..FakeOutputSettings::default()
+                },
+            )),
+            ..fakes::settings()
+        });
+        let (mut peer, _, log, task) = run_link(
+            store,
+            Startup::ResumeScreenSync,
+            &Arc::new(Mutex::new(Some(PORTAL.into()))),
+            Duration::from_millis(40),
+        );
+        peer.send(Command::Video {
+            video: Video::Available,
+        });
+        match display {
+            FakeDisplay::Off => {
+                peer.wait_for("wake resumed capture", |event| {
+                    status(event).is_some_and(|s| s.capturing)
+                })
+                .await;
+                assert!(log.wait_for("output.write:", 1).await);
+                assert_eq!(log.count("output.intent::IfIdle"), 1);
+            }
+            _ => {
+                peer.wait_for("worker relinquished Screen sync", |event| {
+                    status(event).is_some_and(|s| s.target == LightingTarget::Off)
+                })
+                .await;
+                assert_eq!(log.count("source.open:"), 0);
+            }
+        }
+        peer.close();
+        task.await.unwrap().0.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn a_crash_replacement_over_observed_ddp_resumes_without_takeover() {
     let store = MemoryStore::with(Settings {
         output: Some(AdapterSettings::new(
@@ -502,7 +553,7 @@ async fn a_crash_replacement_over_observed_ddp_resumes_without_takeover() {
     let portal = Arc::new(Mutex::new(Some(PORTAL.into())));
     let (mut peer, _, log, task) = run_link(
         store,
-        LightingTarget::Off,
+        Startup::ObserveOutput,
         &portal,
         Duration::from_millis(40),
     );

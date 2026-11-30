@@ -21,7 +21,7 @@ from typing import TypedDict, TypeVar, cast
 
 from prysm_acceptance import edges_clip, feed_cast, host, host_cells, options, prysm_api, transport, tv
 from prysm_acceptance.bench import only
-from prysm_acceptance.checks import Bench, Failed, Skipped, tell_person
+from prysm_acceptance.checks import Bench, Failed, Skipped
 from prysm_acceptance.config import SSH, Config
 from prysm_acceptance.host import Host, Sender, shown
 from prysm_acceptance.host_cells import Clip, Record, screen_sync
@@ -719,24 +719,23 @@ def check_startup_off(
         state = prysm.state()
 
 
-def standby_plan(found: Tv, cell: TvCell, config: Config, sleep: str, wake: str) -> list[str]:
+def standby_plan(found: Tv, cell: TvCell, config: Config, sleep: str, wake: str, *, off: bool) -> list[str]:
+    expected = 'GET PORTAL/api/v1/state until Screen sync has frames; GET WLED /json/si: live DDP from the TV'
+    if off:
+        expected = f'GET PORTAL/api/v1/state and WLED /json/si: confirmed Off and no stream for {QUIET_SECONDS} s'
     return [
         *state_plan(found, Shown.UI, config, include_ui=True),
+        *(['PUT /api/v1/target off; confirm stopped with Screen sync remembered and WLED off'] if off else []),
         sleep,
         *shown(found.state_command()),
         f'wait up to {STANDBY_SECONDS} s for standby'
         + (' and a stopped worker' if cell.flavour == Flavour.FULL else '')
         + ('' if config.tv.mac else ' (or no reply after remote confirmation)'),
-        *([idle_lights_plan(config, on=False)] if cell.flavour == Flavour.FULL else []),
+        *(['GET WLED /json/si until off and no stream'] if cell.flavour == Flavour.FULL else []),
         wake,
         'wait up to 90 s for active power and a running worker',
-        (
-            f'GET PORTAL/api/v1/state and WLED /json/si: confirmed Off and no stream for {QUIET_SECONDS} s'
-            if cell.flavour == Flavour.FULL
-            else 'the slim worker must be capturing'
-        ),
-        "then the UI state again (standby ended Prysm's app):",
-        *state_plan(found, Shown.UI, config, include_ui=True),
+        *([expected] if cell.flavour == Flavour.FULL else ['the slim worker must be capturing']),
+        *shown(found.launch_command()),
     ]
 
 
@@ -757,38 +756,78 @@ def wait_standby(read: Callable[[], tv.State | None], flavour: Flavour, *, remot
         time.sleep(3)
 
 
+def standby_cycle(
+    cell: TvCell, screen: Screen, wled: Wled, standby: contextlib.AbstractContextManager[None], config: Config
+) -> dict[str, object]:
+    with standby:
+        asleep = wait_standby(screen.tv.get_state, cell.flavour, remote_confirmed=not config.tv.mac)
+        evidence: dict[str, object] = {'standby_state': asleep}
+        if cell.flavour == Flavour.FULL:
+            lights = wled.wait(lambda s: not s['state']['on'] and not s['info']['live'], 10)
+            if lights is None:
+                raise Failed('expected WLED off and idle during standby', wled.si())
+            evidence['wled_before_wake'] = lights
+    worker_ready = tv.running if cell.flavour == Flavour.FULL else tv.capturing
+    awake = tv.wait_state(screen.tv.get_state, lambda s: s['power'] == Power.ACTIVE and worker_ready(s), 90, every=3)
+    if awake is None:
+        raise Failed('worker did not reach the expected state within 90 s of waking', evidence)
+    evidence['wake_state'] = awake
+    return evidence
+
+
 def test_standby(
     cell: TvCell,
     screen: Screen,
     prysm: Prysm,
     wled: Wled,
+    running: Sender,
     record: Record,
     standby: contextlib.AbstractContextManager[None],
     config: Config,
 ) -> None:
-    """Standby stops capture. On wake full respects WLED power and slim resumes capture."""
+    """Screen sync resumes with frames after standby, without a new lighting command."""
     reached = in_state(screen, Shown.UI, prysm, _ui_section(cell))
-    with standby:
-        tell_person(f'waiting for standby (up to {STANDBY_SECONDS} s)')
-        asleep = wait_standby(screen.tv.get_state, cell.flavour, remote_confirmed=not config.tv.mac)
-        evidence: dict[str, object] = {'state': reached, 'standby_state': asleep}
-        if cell.flavour == Flavour.FULL:
-            evidence['wled_before_wake'] = idle_lights(wled, on=False)
-    tell_person('waiting for the worker after wake (up to 90 s)')
-    worker_ready = tv.running if cell.flavour == Flavour.FULL else tv.capturing
-    awake = tv.wait_state(
-        screen.tv.get_state,
-        lambda s: s['power'] == Power.ACTIVE and worker_ready(s),
-        90,
-        every=3,
-    )
-    evidence['wake_state'] = awake
-    if awake is None:
-        raise Failed('worker did not reach the expected state within 90 s of waking', evidence)
+    evidence = standby_cycle(cell, screen, wled, standby, config)
+    evidence['before'] = reached
     if cell.flavour == Flavour.FULL:
         prysm = screen.tv.wait_portal()
-        check_startup_off(prysm, wled, evidence)
-    # Standby ended Prysm's app: in front again, the UI state is as before, and the teardown has an app to close.
-    tell_person("bringing Prysm's app to the front again and waiting for its frames")
-    evidence['again'] = in_state(screen, Shown.UI, prysm, _ui_section(cell))
-    record(f'standby seen: {asleep["power"] if asleep else "no answer"}; worker running, UI capture verified', evidence)
+        state = prysm.wait(prysm_api.running, 30)
+        if state is None or state['target'] != Target.SCREEN_SYNC:
+            raise Failed('Screen sync did not resume with frames on wake', prysm.state())
+        evidence['portal_after'] = state
+        lights = host_cells.live_from_host(prysm, wled, running)
+        if not lights['state']['on']:
+            raise Failed('WLED received DDP from the TV but its power is off', lights)
+        evidence['wled_after'] = lights
+    screen.show(Shown.UI)
+    evidence['again'] = screen.confirm(Shown.UI)
+    size = prysm.source_size()
+    wrong = _sized(Shown.UI, size, _ui_section(cell))
+    if wrong:
+        raise Failed(f'expected UI capture after wake: {wrong}', evidence)
+    evidence['size'] = size
+    record('stream resumed automatically on wake', evidence)
+
+
+@only(Flavour.FULL)
+def test_standby_off(
+    cell: TvCell,
+    screen: Screen,
+    prysm: Prysm,
+    wled: Wled,
+    standby: contextlib.AbstractContextManager[None],
+    config: Config,
+    record: Record,
+) -> None:
+    """Explicit Off survives standby with Screen sync remembered."""
+    reached = in_state(screen, Shown.UI, prysm, _ui_section(cell))
+    reply = prysm.set_target(Target.OFF)
+    if reply.status != 204:
+        raise Failed(f'Prysm refused Off before standby: HTTP {reply.status}', reply.body)
+    before: dict[str, object] = {'screen': reached}
+    check_startup_off(prysm, wled, before)
+    evidence = standby_cycle(cell, screen, wled, standby, config)
+    evidence['before'] = before
+    check_startup_off(screen.tv.wait_portal(), wled, evidence)
+    screen.show(Shown.UI)
+    record('Prysm and WLED stayed off after wake with Screen sync remembered', evidence)

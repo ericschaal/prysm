@@ -5,6 +5,7 @@ use crate::session_lifecycle::SessionPhase;
 use prysm_ports::{Availability, Error, OpenIntent, OutputDisplay, OutputObservationState, Power};
 
 pub use prysm_ports::LightingMode as Mode;
+use prysm_ports::{LightingTarget, OutputObservation, Startup};
 
 /// The value for the Power button and mode selector. External displays as
 /// On with neither mode selected; observed physical power is a separate fact.
@@ -64,25 +65,28 @@ pub struct LightingIntent {
     request: Request,
     scope: Scope,
     exit_required: bool,
-    reconciling_boot: bool,
+    startup: Option<Startup>,
     physical: Option<Power>,
     error: Option<Error>,
 }
 
 impl LightingIntent {
     #[must_use]
-    pub fn new(remembered: Option<Mode>, supports_effects: bool) -> Self {
+    pub fn new(remembered: Option<Mode>, supports_effects: bool, startup: Startup) -> Self {
         Self {
-            remembered: if supports_effects {
+            remembered: if supports_effects && startup != Startup::ResumeScreenSync {
                 remembered.unwrap_or(Mode::Effects)
             } else {
                 Mode::ScreenSync
             },
             supports_effects,
-            request: Request::Off { send: false },
+            request: match startup {
+                Startup::ObserveOutput | Startup::StayOff => Request::Off { send: false },
+                Startup::ResumeScreenSync => Request::Sync(OpenIntent::IfIdle),
+            },
             scope: Scope::Idle,
             exit_required: false,
-            reconciling_boot: true,
+            startup: Some(startup),
             physical: None,
             error: None,
         }
@@ -99,6 +103,14 @@ impl LightingIntent {
         self.request.selection()
     }
 
+    pub fn target(&self) -> LightingTarget {
+        match self.selection() {
+            Selection::Mode(Mode::ScreenSync) => LightingTarget::ScreenSync,
+            Selection::Mode(Mode::Effects) => LightingTarget::Effects,
+            Selection::Off | Selection::External => LightingTarget::Off,
+        }
+    }
+
     #[must_use]
     pub fn physical_power(&self) -> Option<Power> {
         self.physical
@@ -106,12 +118,12 @@ impl LightingIntent {
 
     #[must_use]
     pub fn reconciling_startup(&self) -> bool {
-        self.reconciling_boot
+        self.startup.is_some()
     }
 
     pub fn recheck_requested(&mut self) {
         self.error = None;
-        self.reconciling_boot = false;
+        self.startup = None;
     }
 
     pub fn observe_power(&mut self, power: Option<Power>) {
@@ -171,7 +183,7 @@ impl LightingIntent {
     pub fn fault(&mut self, error: Error) {
         self.scope = Scope::Faulted;
         self.request = Request::Off { send: false };
-        self.reconciling_boot = false;
+        self.startup = None;
         self.error = Some(error);
     }
 
@@ -179,21 +191,27 @@ impl LightingIntent {
     pub fn observe_startup(&mut self, observation: OutputObservationState) {
         let state = match observation {
             OutputObservationState::Unsupported => {
-                self.reconciling_boot = false;
+                self.startup = None;
                 return;
             }
             OutputObservationState::Pending => return,
             OutputObservationState::Observed(state) => state,
         };
         self.physical = Some(state.power);
-        if !self.reconciling_boot {
+        let Some(startup) = self.startup.take() else {
             return;
-        }
-        self.reconciling_boot = false;
+        };
+        self.reconcile_display(state, startup);
+    }
+
+    fn reconcile_display(&mut self, state: OutputObservation, startup: Startup) {
         if state.display == OutputDisplay::Override && self.supports_effects {
             self.remembered = Mode::Effects;
         }
-        self.request = match (state.power, state.display, self.remembered) {
+        if startup != Startup::ObserveOutput && state.display == OutputDisplay::Idle {
+            return;
+        }
+        let request = match (state.power, state.display, self.remembered) {
             (Power::Off, _, _) => Request::Off { send: false },
             (Power::On, OutputDisplay::Live, _) => Request::External,
             (Power::On, _, Mode::Effects) => Request::Effects {
@@ -201,10 +219,11 @@ impl LightingIntent {
             },
             (Power::On, _, Mode::ScreenSync) => Request::Sync(OpenIntent::Resume),
         };
+        self.replace(request);
     }
 
     fn replace(&mut self, request: Request) {
-        self.reconciling_boot = false;
+        self.startup = None;
         self.error = None;
         self.request = request;
         self.exit_required |= self.scope != Scope::Idle;
@@ -228,7 +247,7 @@ impl LightingIntent {
         if mode == Mode::Effects && !self.supports_effects {
             return;
         }
-        self.reconciling_boot = false;
+        self.startup = None;
         if self.selection() == Selection::Mode(mode) || self.scope == Scope::Faulted {
             return;
         }
@@ -298,14 +317,20 @@ impl LightingIntent {
         }
     }
 
-    /// A confirmed external handoff chooses Effects without changing the
-    /// device's chosen display. The runner retires old session observations.
-    pub fn handed_off(&mut self) {
-        if self.scope == Scope::Sync && !self.exit_required && self.supports_effects {
-            self.remembered = Mode::Effects;
-            self.replace(Request::Effects {
-                already_delegated: true,
-            });
+    /// An observed override delegates to Effects. A live sender keeps control until a user chooses a mode.
+    pub fn handed_off(&mut self, observation: OutputObservation) {
+        self.observe_power(Some(observation.power));
+        match self.sync_open_intent() {
+            Some(OpenIntent::IfIdle) => {
+                self.reconcile_display(observation, Startup::ResumeScreenSync)
+            }
+            Some(_) if self.supports_effects => {
+                self.remembered = Mode::Effects;
+                self.replace(Request::Effects {
+                    already_delegated: true,
+                });
+            }
+            _ => {}
         }
     }
 

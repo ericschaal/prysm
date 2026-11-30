@@ -1742,6 +1742,33 @@ fn production_resume_defers_to_override_and_explicit_open_clears_it() {
 }
 
 #[test]
+fn waking_checks_for_a_live_stream_before_sending_any_device_command() {
+    for state in [
+        r#"{"state":{"on":true},"info":{"live":true,"lm":"DDP"}}"#,
+        r#"{"state":{"on":true},"info":{"live":true,"lm":"E1.31"}}"#,
+    ] {
+        let device = Device::new(vec![Reply::Json(state)]);
+        let settings = device.settings(
+            LedCounts {
+                bottom: 1,
+                ..LedCounts::default()
+            },
+            false,
+        );
+        let result = device
+            .wled
+            .open_for_sync(&settings, OpenIntent::IfIdle, &Hangup::default())
+            .unwrap();
+        let OutputOpen::Handoff(observation) = result else {
+            panic!("opened an occupied output")
+        };
+        assert_eq!(observation.display, prysm_ports::OutputDisplay::Live);
+        device.check_request();
+        device.expect(&[]);
+    }
+}
+
+#[test]
 fn production_effects_power_and_off_preserve_device_local_display_settings() {
     let device = Device::new(vec![
         Reply::Json(ON_IDLE),

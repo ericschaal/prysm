@@ -89,6 +89,20 @@ pub(super) struct Run {
 }
 
 impl Run {
+    pub(super) fn standby_intent(&self) -> prysm_ports::Startup {
+        use prysm_ports::{LightingTarget, Startup};
+        let Some(status) = self.report.current_full() else {
+            return Startup::ObserveOutput;
+        };
+        match status.target {
+            LightingTarget::Off => Startup::StayOff,
+            LightingTarget::ScreenSync if self.ended.is_none() && status.failure.is_none() => {
+                Startup::ResumeScreenSync
+            }
+            _ => Startup::ObserveOutput,
+        }
+    }
+
     /// What it asks of the person while it runs: why its run ends, else
     /// its report's failure (full; a slim worker's are its link's own).
     pub(super) fn problem(&self) -> Option<Problem> {

@@ -661,11 +661,12 @@ The checks, in order (`@only` marks a package's own):
   and nothing failing (no `failure` in Prysm's state or the TV's `getState`,
   the session not faulted), as designed; then with the UI again the frames
   return, of the UI size;
-- standby and wake (UI state; remote or automatic): the TV not active, or
-  not answering, within 60 s. For full, the runner sets and verifies WLED off
-  before waking the TV. The worker and portal return,
-  Screen sync stays remembered, and the lights stay off. Slim resumes
-  capture. The runner then requests Screen sync and checks UI frames again.
+- standby and wake, using the remote or automatic power control. Full checks
+  that standby ends the live stream and turns WLED off. On wake, active Screen
+  sync must produce frames and WLED must report live DDP from the TV. A second
+  cycle starts from explicit Off with Screen sync remembered and verifies that
+  Prysm and WLED stay off. Slim resumes capture. No lighting command is sent
+  after wake.
 - reboot: the runner sends one orderly reboot over SSH per case, observes
   the disconnect, verifies the uptime reset, and checks for the supervisor
   before querying Prysm. Full checks that WLED stays off with its persistent

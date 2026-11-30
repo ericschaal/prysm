@@ -37,15 +37,27 @@ impl<C> Readiness<C> {
     }
 }
 
+/// Lighting intent carried into a new engine after standby or on a fresh launch.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, strum::EnumString, strum::AsRefStr)]
+#[strum(serialize_all = "snake_case")]
+pub enum Startup {
+    #[default]
+    ObserveOutput,
+    ResumeScreenSync,
+    StayOff,
+}
+
 /// Whether this request can replace another controller's explicit choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenIntent {
     Explicit,
     Resume,
+    /// Start only if neither an override nor an existing stream owns the display.
+    IfIdle,
 }
 
 /// A Screen sync attempt either acquires a streaming handle or defers to
-/// a device-local override, with no output handle acquired.
+/// another controller, with no output handle acquired.
 pub enum OutputOpen {
     Streaming(Box<dyn LedOutput>),
     Handoff(OutputObservation),

@@ -63,6 +63,7 @@ async fn run(args: FullArgs, link: Link) -> Result<()> {
     let video = VideoSignal::default();
     let stopped = link.stop.stopped();
     adapters(Prysm::builder(SettingsFile::new(&args.settings)), &video)
+        .startup(args.startup)
         .surface(EngineLink::new(
             link,
             video,

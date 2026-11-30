@@ -1,5 +1,5 @@
 use crate::engine::{Core, settings::lock};
-use crate::intent::{Mode, Selection};
+use crate::intent::Selection;
 use crate::session_lifecycle::SessionPhase;
 use prysm_ports::{
     Availability, DeviceReport, Input, LightingTarget, OutputIssue, SessionState, WaitingFor,
@@ -9,11 +9,7 @@ impl Core {
     pub(in crate::engine) fn publish_lighting(&mut self) {
         let lighting = &self.lighting;
         let selection = lighting.intent.selection();
-        let target = match selection {
-            Selection::Mode(Mode::ScreenSync) => LightingTarget::ScreenSync,
-            Selection::Mode(Mode::Effects) => LightingTarget::Effects,
-            Selection::Off | Selection::External => LightingTarget::Off,
-        };
+        let target = lighting.intent.target();
         let running = lighting.lifecycle.phase() == SessionPhase::Running;
         let waiting_for_output = matches!(selection, Selection::Mode(_))
             && lighting.output.available() == Availability::Waiting;

@@ -14,6 +14,9 @@ pub struct FullArgs {
     /// Portal listen address, 0.0.0.0:8787 on the TV
     #[arg(long, value_name = "ADDR")]
     pub listen: SocketAddr,
+    /// Lighting intent carried over from standby
+    #[arg(long, default_value = "observe_output")]
+    pub startup: prysm_ports::Startup,
 }
 
 /// `prysm-webos-slim --prysm URL`. What to capture and how to encode it
@@ -28,12 +31,16 @@ pub struct SlimArgs {
 impl FullArgs {
     #[must_use]
     pub fn to_args(&self) -> Vec<String> {
-        vec![
+        let mut args = vec![
             "--settings".into(),
             self.settings.display().to_string(),
             "--listen".into(),
             self.listen.to_string(),
-        ]
+        ];
+        if self.startup != prysm_ports::Startup::ObserveOutput {
+            args.extend(["--startup".into(), self.startup.as_ref().into()]);
+        }
+        args
     }
 }
 

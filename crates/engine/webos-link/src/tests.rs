@@ -290,6 +290,7 @@ fn full_args_round_trip_and_reject_mistakes() {
     let args = FullArgs {
         settings: PathBuf::from("/var/lib/prysm/settings.json"),
         listen: "0.0.0.0:8787".parse().unwrap(),
+        startup: prysm_ports::Startup::ObserveOutput,
     };
     let argv = args.to_args();
     assert_eq!(
@@ -302,6 +303,16 @@ fn full_args_round_trip_and_reject_mistakes() {
         ])
     );
     assert_eq!(parse::<FullArgs>(&argv).unwrap(), args);
+    for startup in [
+        prysm_ports::Startup::ResumeScreenSync,
+        prysm_ports::Startup::StayOff,
+    ] {
+        let waking = FullArgs {
+            startup,
+            ..args.clone()
+        };
+        assert_eq!(parse::<FullArgs>(&waking.to_args()).unwrap(), waking);
+    }
     for bad in [
         strings(&["--settings", "s"]),
         strings(&["--settings", "s", "--listen", "x"]),

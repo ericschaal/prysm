@@ -6,6 +6,7 @@
 //!   escalation and its one automatic recovery, a restart.
 use crate::preferences::Preferences;
 use crate::state::{self, Power, State};
+use prysm_ports::Startup;
 use prysm_webos_link::{
     Command, Event, FullArgs, KILL_AFTER, LightingTarget, PrysmAddress, SILENCE, SlimArgs, Video,
     WorkerStatus,
@@ -150,7 +151,11 @@ impl Machine {
         Self {
             package: match spec {
                 Spec::Full { settings, listen } => Package::Full {
-                    args: FullArgs { settings, listen },
+                    args: FullArgs {
+                        settings,
+                        listen,
+                        startup: Startup::ObserveOutput,
+                    },
                     target: intent,
                     target_pending: None,
                 },
@@ -210,6 +215,13 @@ impl Machine {
         let video_before = self.effective_video();
         match input {
             Input::Power(power) => {
+                if power == Power::Asleep
+                    && self.power.awake()
+                    && let (Package::Full { args, .. }, Phase::Running(run)) =
+                        (&mut self.package, &self.phase)
+                {
+                    args.startup = run.standby_intent();
+                }
                 if self.power.awake() && !power.awake() {
                     self.dismiss();
                 }
@@ -341,6 +353,9 @@ impl Machine {
             }
             .to_args(),
         };
+        if let Package::Full { args, .. } = &mut self.package {
+            args.startup = Startup::ObserveOutput;
+        }
         if stage == WorkerStage::Restarting
             && let Package::Full {
                 target: LightingTarget::ScreenSync,
@@ -468,11 +483,12 @@ impl Machine {
         let Package::Full {
             target,
             target_pending,
-            ..
+            args,
         } = &mut self.package
         else {
             return;
         };
+        args.startup = Startup::ObserveOutput;
         if let TargetRequest::Set(requested) = request {
             *target = requested;
         }

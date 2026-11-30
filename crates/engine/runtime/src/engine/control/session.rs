@@ -109,8 +109,7 @@ impl Core {
             }
             Notice::Handoff(observation) => {
                 if !self.lighting.lifecycle.stopping() {
-                    self.lighting.intent.observe_power(Some(observation.power));
-                    self.lighting.intent.handed_off();
+                    self.lighting.intent.handed_off(observation);
                 }
             }
             Notice::Ended(exit) if !self.lighting.lifecycle.stopping() => match exit {

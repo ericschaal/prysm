@@ -16,6 +16,7 @@ use control::Lighting;
 use deadlines::Due;
 use handle::{Command, Request};
 use lookups::Lookups;
+use prysm_ports::Startup;
 use prysm_ports::{
     Error, LightingMode, Processing, Registry, Result, SessionState, Settings, SettingsStore,
     Snapshot,
@@ -51,6 +52,15 @@ impl Engine {
         store: Box<dyn SettingsStore>,
         stop_deadline: Duration,
     ) -> Result<(EngineHandle, Self)> {
+        Self::start_with(registry, store, stop_deadline, Startup::ObserveOutput).await
+    }
+
+    pub(crate) async fn start_with(
+        registry: Registry,
+        store: Box<dyn SettingsStore>,
+        stop_deadline: Duration,
+        startup: Startup,
+    ) -> Result<(EngineHandle, Self)> {
         let store: Store = Arc::new(Mutex::new(store));
         let (loaded, remembered) = blocking({
             let store = store.clone();
@@ -81,12 +91,14 @@ impl Engine {
             .output
             .as_ref()
             .is_none_or(|output| registry.supports_effects(output));
-        let intent = LightingIntent::new(remembered, supports_effects);
+        let intent = LightingIntent::new(remembered, supports_effects, startup);
         let ports = control::Ports::new(&registry, &loaded, unreadable.as_ref());
         let failure = unreadable.clone().or_else(|| ports.failure.clone());
+        let target = intent.target();
         let lighting = Lighting::new(intent, ports);
         let persisted_mode = remembered;
         let (state, snapshot) = watch::channel(Snapshot {
+            target,
             control: lighting.control(),
             session: SessionState::Stopped { failure },
             settings: loaded,

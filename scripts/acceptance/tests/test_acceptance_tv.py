@@ -1184,8 +1184,13 @@ class TheCommandLine(unittest.TestCase):
                         set_power = check.index(f'POST /json/state on={power}')
                         self.assertLess(check.index('dev/install'), set_power)
                         self.assertLess(set_power, check.index('/setup.sh'))
-                    wake = text.split('  test_standby:', 1)[1]
-                    self.assertLess(wake.index('POST /json/state on=false'), wake.index('wake-on-LAN magic packet'))
+                    for name in ['test_standby', 'test_standby_off']:
+                        check = text.split(f'  {name}:', 1)[1].split('\n  test_', 1)[0]
+                        before, after = check.split('wake-on-LAN magic packet', 1)
+                        self.assertNotIn('POST /json/state', check)
+                        self.assertNotIn('PUT /api/v1/target', after)
+                        self.assertEqual('PUT /api/v1/target off' in before, name == 'test_standby_off')
+                        self.assertIn('no stream' if name == 'test_standby_off' else 'live DDP from the TV', after)
                 else:
                     self.assertNotIn('test_reinstall_wled_on', text)
                     self.assertNotIn('POST /json/state on=', text)

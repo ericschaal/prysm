@@ -16,7 +16,10 @@ fn engine(log: &CallLog) -> Core {
     registry.add_output(FakeOutputs(log.clone()));
     let ports = Ports::new(&registry, &settings, None);
     Core {
-        lighting: Lighting::new(LightingIntent::new(None, true), ports),
+        lighting: Lighting::new(
+            LightingIntent::new(None, true, prysm_ports::Startup::ObserveOutput),
+            ports,
+        ),
         registry,
         store: Arc::new(Mutex::new(Box::new(MemoryStore::with(settings.clone())))),
         state: watch::channel(Snapshot {

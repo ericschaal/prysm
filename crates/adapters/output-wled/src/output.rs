@@ -180,13 +180,17 @@ impl OutputFactory for Wled {
             .map_err(OpenFailure::Untouched)?;
         let command = match intent {
             OpenIntent::Explicit => StateRequest::TAKE_OVER,
-            OpenIntent::Resume => {
+            OpenIntent::Resume | OpenIntent::IfIdle => {
                 let observed = device
                     .observe(readiness, stop)
-                    .map_err(OpenFailure::Untouched)?
-                    .output();
-                if observed.display == OutputDisplay::Override {
-                    return Ok(OutputOpen::Handoff(observed));
+                    .map_err(OpenFailure::Untouched)?;
+                let mut output = observed.output();
+                if output.display == OutputDisplay::Override {
+                    return Ok(OutputOpen::Handoff(output));
+                }
+                if intent == OpenIntent::IfIdle && observed.realtime {
+                    output.display = OutputDisplay::Live;
+                    return Ok(OutputOpen::Handoff(output));
                 }
                 StateRequest::POWER_ON
             }

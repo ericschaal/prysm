@@ -85,9 +85,13 @@ what else changed.
    then press **Down** to reach the modes. Use **Left** or **Right** to choose
    **Screen sync** and press **OK**. You can also select Screen sync in the portal.
 
-When the TV wakes or the full package restarts after an update, Prysm checks
-WLED. If the lights are off, they stay off. Press **Power** to resume the
-remembered mode. A WLED live override makes **Effects** the remembered mode
+Putting the TV in standby while Screen sync is on turns the lights off. When you
+wake the TV, Screen sync resumes as soon as capture and WLED are ready. If WLED is receiving another stream, Prysm shows **Live
+stream detected** and leaves it alone. A WLED override also keeps WLED in
+control. If you turned Prysm off before standby, the lights stay off.
+
+On a cold boot or after a package update, Prysm checks WLED. If the lights are
+off, they stay off. Press **Power** to resume the remembered mode. A WLED live override makes **Effects** the remembered mode
 and leaves WLED in control.
 
 With the lights on and no override, an existing stream appears as **Live

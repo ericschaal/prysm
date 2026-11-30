@@ -29,7 +29,7 @@ pub use adapter::{
 };
 pub use availability::{
     AdapterLifecycle, Availability, Claim, OpenIntent, OutputDisplay, OutputObservation,
-    OutputObservationState, OutputOpen, OutputRelease, Power, Readiness, Release,
+    OutputObservationState, OutputOpen, OutputRelease, Power, Readiness, Release, Startup,
 };
 pub use calibration::{CalibrationPattern, Pattern};
 pub use calibrations::{

@@ -30,6 +30,7 @@ pub use engine::{CALIBRATION_TIMEOUT, Engine, EngineHandle, TRIAL_TIMEOUT};
 pub use feeds::{ColorsWatch, Preview, PreviewWatch, Watch};
 pub use forwarder::Forwarder;
 pub use null::{NullOutput, NullSettings};
+pub use prysm_ports::Startup;
 pub use prysm_processor::{SampleError, sample_rgb};
 pub use stats::{Counters, Timing};
 pub use surface::{Shutdown, Surface};

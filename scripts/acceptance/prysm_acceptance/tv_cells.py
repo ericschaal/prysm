@@ -726,15 +726,16 @@ def standby(config: Config, target: OnTv) -> AbstractContextManager[None]:
     return target.tv.standby(wake)
 
 
-def _standby_plan(cell: TvCell, config: Config) -> list[str]:
+def _standby_plan(cell: TvCell, config: Config, *, off: bool = False) -> list[str]:
     sleep, wake = 'a person puts the TV in standby with the remote', 'a person wakes the TV'
     if config.tv.mac:
         sleep = commands.tv_standby(_ssh(config)).display()
         wake = commands.wake_on_lan(config.tv.mac, '192.0.2.10').display()
-    return tv_checks.standby_plan(_planning(config), cell, config, sleep, wake)
+    return tv_checks.standby_plan(_planning(config), cell, config, sleep, wake, off=off)
 
 
 test_standby = planned(does=_standby_plan)(tv_checks.test_standby)
+test_standby_off = planned(does=lambda cell, config: _standby_plan(cell, config, off=True))(tv_checks.test_standby_off)
 
 
 def _reboot_plan(config: Config, during_outage: str) -> list[str]:
