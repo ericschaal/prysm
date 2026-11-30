@@ -52,7 +52,7 @@ export function slimStatus(
   }
   if (noLights(portal) && state.preferences.prysm_address) return setupLights;
   if (phase === 'unknown') return updating;
-  const tv = tvCopy(state, state.enabled && !idle);
+  const tv = tvCopy(state, state.enabled && !idle, isCapturing(state));
   if (tv) return tv;
   if (!state.preferences.prysm_address)
     return {

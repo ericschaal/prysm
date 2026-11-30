@@ -130,7 +130,11 @@ export function fullStatus(state: FullState, portal: PortalFacts | null): Copy {
     return note('Live stream detected', 'Choose a mode to control the lights.');
   if (lighting?.kind === 'failed')
     return warning(headlineOf(state, lighting), '');
-  const tv = tvCopy(state, usesTvPicture(state, lighting));
+  // By the portal's state once it says; as the worker last said before.
+  const input = lighting?.kind === 'sync' ? lighting.input : undefined;
+  const picture = input ? pictureOf(input) : undefined;
+  const flowing = picture ? picture === 'arriving' : isCapturing(state);
+  const tv = tvCopy(state, usesTvPicture(state, lighting), flowing);
   if (tv) return tv;
   if (lighting?.kind === 'unknown' || (!lighting && state.target === 'unknown'))
     return note(
@@ -154,8 +158,6 @@ export function fullStatus(state: FullState, portal: PortalFacts | null): Copy {
   if (lighting?.kind === 'effects' || target === 'effects')
     return note('On', '');
   if (issue) return issueCopy(issue, 'screen_sync');
-  const picture = lighting?.input ? pictureOf(lighting.input) : undefined;
-  const flowing = picture ? picture === 'arriving' : isCapturing(state);
   if (flowing || (lighting?.kind === 'sync' && !picture)) return note('On', '');
   if (picture === 'refused') return refusedVideo('full');
   if (fullPortal(state) && phase === 'running')

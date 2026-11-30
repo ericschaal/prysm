@@ -748,6 +748,16 @@ test('status card covers the supervisor states for both packages', () => {
   assert.equal(title(slim({ power: 'asleep' })), 'TV is asleep');
   assert.equal(title(slim({ power: 'screen_saver' })), 'Screen saver is on');
   assert.equal(title(slim({ video: 'unavailable' })), 'Waiting for video');
+  // Without video the capture takes the TV's menus: a picture is sent, so
+  // nothing is waited for. A TV that is not active still says so.
+  assert.equal(
+    title(slim({ video: 'unavailable', capturing: true })),
+    'Sending the picture',
+  );
+  assert.equal(
+    title(slim({ power: 'asleep', capturing: true })),
+    'TV is asleep',
+  );
   const waiting = screenFor(
     live(
       slim({
@@ -929,6 +939,12 @@ test('status card covers the supervisor states for both packages', () => {
   assert.equal(
     screenFor(live(full({ video: 'unavailable' })), draft()).description,
     'Choose an input or play something on the TV.',
+  );
+  // Without video the lights follow the TV's menus: on, as with video.
+  assert.equal(title(full({ video: 'unavailable', capturing: true })), 'On');
+  assert.equal(
+    title(full({ power: 'asleep', capturing: true })),
+    'TV is asleep',
   );
   const all = [
     screenFor(connecting, draft()),
@@ -2164,6 +2180,24 @@ test('the full status follows the portal: its failure, named by mode, and a faul
       title,
       JSON.stringify([tv, session]),
     );
+  // Without video, the portal's word on the picture decides: the TV's menus
+  // arriving are screen sync on, whatever the worker last said.
+  const picture = (picture, tv = { video: 'unavailable' }) =>
+    screenFor(
+      live({ ...full, ...tv }),
+      draft,
+      facts({
+        target: 'screen_sync',
+        session: { state: 'screen_sync' },
+        input: { fps: 30, picture },
+      }),
+    );
+  assert.equal(picture('arriving').title, 'On');
+  assert.deepEqual(
+    [picture('quiet').title, picture('quiet').description],
+    ['Waiting for video', 'Choose an input or play something on the TV.'],
+  );
+  assert.equal(picture('arriving', { power: 'asleep' }).title, 'TV is asleep');
   const offAsked = screenFor(
     live(reported('try_again', { target: 'off' })),
     draft,

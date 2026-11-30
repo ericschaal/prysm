@@ -99,7 +99,17 @@ export const setupLights: Copy = {
 };
 export const updating = note('Updating…', 'Update this app if this stays.');
 
-export function tvCopy(state: State, usesPicture: boolean): Copy | null {
+/**
+ * What the TV keeps Prysm from showing, or `null`: unreadable settings;
+ * and while the lights use its picture, a TV that is not active, or no
+ * video while no picture arrives either. `arriving`: frames arrive; without
+ * video they are the TV's menus, and the lights follow them.
+ */
+export function tvCopy(
+  state: State,
+  usesPicture: boolean,
+  arriving: boolean,
+): Copy | null {
   if (state.unreadable !== undefined)
     return warning(
       'Couldn’t read settings',
@@ -111,7 +121,7 @@ export function tvCopy(state: State, usesPicture: boolean): Copy | null {
       state.power === 'screen_saver' ? 'Screen saver is on' : 'TV is asleep',
       `${captureName[state.flavor]} continues when the TV wakes up.`,
     );
-  if (state.video === 'unavailable')
+  if (state.video === 'unavailable' && !arriving)
     return note(
       'Waiting for video',
       'Choose an input or play something on the TV.',
