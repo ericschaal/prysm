@@ -41,20 +41,6 @@ export type {
 } from '@prysm/contracts/luna';
 
 export type TargetReading = Luna.LightingTarget | 'unknown';
-type UnknownPhase = { phase: 'unknown' };
-type FullReading =
-  | Exclude<Luna.FullWorker, { phase: 'running' }>
-  | (Omit<Extract<Wire.FullWorker, { phase: 'running' }>, 'problem'> & {
-      problem?: Luna.Problem;
-    })
-  | UnknownPhase;
-type SlimReading =
-  | Exclude<Luna.SlimWorker, { phase: 'running' }>
-  | (Omit<Extract<Wire.SlimWorker, { phase: 'running' }>, 'link'> & {
-      link: SlimLink;
-    })
-  | UnknownPhase;
-
 export type State = ReturnType<typeof readState>;
 export type Flavor = State['flavor'];
 export type Worker = State['worker'];
@@ -99,17 +85,6 @@ export function fullPortal(state: State): string | null {
 }
 
 /**
- * Full: why the running worker's lights are not showing screen sync, or
- * that they don't answer whatever was chosen; else `null`. An issue newer
- * than this app is kept as sent.
- */
-export function fullLights(state: State): string | null {
-  if (state.flavor !== 'full') return null;
-  const worker = state.worker;
-  return worker.phase === 'running' ? (worker.lights ?? null) : null;
-}
-
-/**
  * What the person is asked, in whichever phase says it: while no worker
  * runs, while one stops that will not be restarted, or (full) what the
  * running worker asks; else `null`.
@@ -128,22 +103,6 @@ export function slimLink(state: State): SlimLink | null {
   if (state.flavor !== 'slim') return null;
   const worker = state.worker;
   return worker.phase === 'running' ? worker.link : null;
-}
-
-/** Slim: the encoding the running worker sends in; else `null`. */
-export function slimEncoding(state: State): string | null {
-  const link = slimLink(state);
-  return link?.state === 'sending' ? link.encoding : null;
-}
-
-/** Slim: the receiver paused the running worker's stream (its lights are off). */
-export function isPaused(state: State): boolean {
-  return slimLink(state)?.state === 'paused';
-}
-
-/** Slim: connected, but the TV refuses to share the video it shows. */
-export function isRefused(state: State): boolean {
-  return slimLink(state)?.state === 'refused';
 }
 
 /** The TV app of both packages; its service is `<APP_ID>.service`. */
@@ -264,7 +223,9 @@ function optionalProblem(worker: Wire.FullWorker | Wire.SlimWorker) {
 
 function readCommonWorker(
   worker: Wire.FullWorker | Wire.SlimWorker,
-): Extract<FullReading, { phase: 'stopped' | 'asking' | 'unknown' }> {
+):
+  | Extract<Luna.FullWorker, { phase: 'stopped' | 'asking' }>
+  | { phase: 'unknown' } {
   if (worker.phase === 'stopped') return { phase: 'stopped' };
   if (
     worker.phase === 'asking' &&
@@ -275,12 +236,13 @@ function readCommonWorker(
   return { phase: 'unknown' };
 }
 
-function readFullWorker(worker: Wire.FullWorker): FullReading {
+function readFullWorker(worker: Wire.FullWorker) {
   if (worker.phase === 'running' && 'capturing' in worker) {
     const { problem, ...running } = worker;
-    return problem === undefined
-      ? running
-      : { ...running, problem: readProblem(problem) };
+    return {
+      ...running,
+      ...(problem === undefined ? {} : { problem: readProblem(problem) }),
+    };
   }
   if (worker.phase === 'stopping') {
     const portal = 'portal' in worker ? worker.portal : undefined;
@@ -288,7 +250,7 @@ function readFullWorker(worker: Wire.FullWorker): FullReading {
       phase: 'stopping',
       ...(portal === undefined ? {} : { portal }),
       ...optionalProblem(worker),
-    };
+    } satisfies Luna.FullWorker;
   }
   return readCommonWorker(worker);
 }
@@ -312,7 +274,7 @@ function readSlimLink(link: Wire.SlimLink): SlimLink {
   }
 }
 
-function readSlimWorker(worker: Wire.SlimWorker): SlimReading {
+function readSlimWorker(worker: Wire.SlimWorker) {
   if (worker.phase === 'running' && 'link' in worker)
     return {
       phase: worker.phase,
@@ -320,7 +282,10 @@ function readSlimWorker(worker: Wire.SlimWorker): SlimReading {
       link: readSlimLink(worker.link),
     };
   if (worker.phase === 'stopping')
-    return { phase: worker.phase, ...optionalProblem(worker) };
+    return {
+      phase: 'stopping',
+      ...optionalProblem(worker),
+    } satisfies Luna.SlimWorker;
   return readCommonWorker(worker);
 }
 

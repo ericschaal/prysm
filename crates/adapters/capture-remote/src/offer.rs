@@ -2,10 +2,12 @@
 //! in the upgrade request's [`CAPTURE_OFFER_HEADER`](prysm_ports::CAPTURE_OFFER_HEADER),
 //! so the portal learns it even while it refuses the stream.
 use crate::request::RemoteSettings;
-use prysm_ports::StreamEncoding;
-use prysm_ports::{MAX_ANNOUNCEMENT_BYTES, Mode, Modes, Span, ValidationError};
+use prysm_ports::{
+    MAX_ANNOUNCEMENT_BYTES, Mode, Modes, Span, StreamEncoding, ValidationError,
+    check_offered_modes, sorted_unique_modes,
+};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// The sizes and rates a sender streams in each encoding it has (an
 /// encoding it lacks is absent), and its Prysm release, as JSON
@@ -65,10 +67,7 @@ impl Offer {
         let offer = Self {
             encodings: encodings
                 .into_iter()
-                .map(|(encoding, modes)| {
-                    let modes = modes.into_iter().collect::<BTreeSet<_>>();
-                    (encoding, modes.into_iter().collect())
-                })
+                .map(|(encoding, modes)| (encoding, sorted_unique_modes(modes)))
                 .collect(),
             prysm: Some(prysm_version::VERSION.to_owned()),
         };
@@ -100,14 +99,13 @@ impl Offer {
     /// `height` and `fps` it does not stream, relative to the section.
     pub fn check(&self, request: &RemoteSettings) -> Result<(), ValidationError> {
         let encoding = request.encoding;
-        if !self.encodings.contains_key(&encoding) {
+        let Some(modes) = self.encodings.get(&encoding) else {
             return Err(ValidationError::new(
                 "encoding",
                 format!("the sender cannot stream {encoding}"),
             ));
-        }
-        self.modes(encoding)
-            .check(request.width, request.height, request.fps)
+        };
+        check_offered_modes(modes, request.width, request.height, request.fps)
     }
 
     /// As the upgrade request's header value: compact ASCII JSON.

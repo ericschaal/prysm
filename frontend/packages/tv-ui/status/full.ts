@@ -7,12 +7,10 @@ import {
   type LightingSituation,
 } from '@prysm/application-client';
 import {
-  fullLights,
   fullPortal,
   isCapturing,
   problemOf,
   type LightingTarget,
-  type State,
 } from '@prysm/webos-platform';
 import {
   noLights,
@@ -37,9 +35,15 @@ import {
  * once it is known (while screen sync runs), as the worker last said
  * before.
  */
-function lightsIssue(state: State, portal: PortalFacts | null): string | null {
-  if (!portal?.lighting) return fullLights(state);
-  return portal.lighting.kind === 'sync' ? (portal.issue ?? null) : null;
+function lightsIssue(
+  state: FullState,
+  portal: PortalFacts | null,
+): string | null {
+  if (portal?.lighting)
+    return portal.lighting.kind === 'sync' ? (portal.issue ?? null) : null;
+  return state.worker.phase === 'running'
+    ? (state.worker.lights ?? null)
+    : null;
 }
 
 /**

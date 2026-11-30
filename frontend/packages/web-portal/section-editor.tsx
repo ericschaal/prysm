@@ -45,7 +45,7 @@ type Phase =
   | { kind: 'problem'; message: string };
 
 /** The saved section in a few words: `WLED at wled.local · 120 LEDs`. */
-function identityOf(adapters: AdapterUis, saved: AdapterSection | null) {
+function describeSaved(adapters: AdapterUis, saved: AdapterSection | null) {
   if (!saved) return null;
   const adapter = adapterFor(adapters, saved.kind);
   const label = adapter?.label ?? saved.kind;
@@ -53,10 +53,14 @@ function identityOf(adapters: AdapterUis, saved: AdapterSection | null) {
     ?.facts?.(saved)
     .find((fact) => fact.label === 'Address')?.value;
   const edges = adapter?.edges?.(saved);
-  return [
-    address ? `${label} at ${address}` : label,
-    ...(edges ? [`${ledCount(edges)}\u00a0LEDs`] : []),
-  ].join(' · ');
+  const leds = edges && ledCount(edges);
+  const device = address ? `${label} at ${address}` : label;
+  return {
+    identity: leds === undefined ? device : `${device} · ${leds}\u00a0LEDs`,
+    leds,
+    effects: adapter?.lighting?.(saved).effects,
+    trouble: adapter?.trouble,
+  };
 }
 
 /** Prysm's words as a sentence: ended with a full stop if they are not. */
@@ -97,7 +101,7 @@ export function SectionEditor({ section }: { section: AdapterSide }) {
   const locked = !online || busy;
   const scope = useFieldScope(locked, errors, attempted);
   const adapter = adapterFor(adapters, draft.draft.kind);
-  const savedUi = saved ? adapterFor(adapters, saved.kind) : undefined;
+  const description = describeSaved(adapters, saved);
   /** Fields to fix: their own checks block a save; Prysm's refusals not. */
   const invalid = [
     ...new Set([...Object.keys(errors.local), ...Object.keys(errors.server)]),
@@ -109,19 +113,9 @@ export function SectionEditor({ section }: { section: AdapterSide }) {
     checkForMs,
     0,
   );
-  const edges = saved ? savedUi?.edges?.(saved) : undefined;
-  const status = sectionStatus(
-    section,
-    portal,
-    identityOf(adapters, saved),
-    stalled,
-    {
-      effects: saved ? savedUi?.lighting?.(saved).effects : '',
-      leds: edges ? ledCount(edges) : undefined,
-    },
-  );
+  const status = sectionStatus(section, portal, description, stalled);
   const failing = status.tone === 'problem';
-  const hint = failing ? savedUi?.trouble : undefined;
+  const hint = failing ? description?.trouble : undefined;
 
   const settled = status.tone === 'ok' || status.tone === 'idle';
   useEffect(() => {

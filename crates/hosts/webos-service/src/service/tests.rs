@@ -123,7 +123,6 @@ impl Bus for FakeBus {
 
 pub(crate) fn config() -> Config {
     Config {
-        flavor: Flavor::Full,
         app_id: APP_ID.into(),
         program: "/svc/prysm-webos-worker".into(),
         spec: Spec::Full {
@@ -135,7 +134,6 @@ pub(crate) fn config() -> Config {
 
 fn slim_config() -> Config {
     Config {
-        flavor: Flavor::Slim,
         app_id: APP_ID.into(),
         program: "/svc/prysm-webos-worker".into(),
         spec: Spec::Slim,
@@ -184,7 +182,7 @@ impl Harness {
     }
 
     fn app(&mut self, method: &str, payload: &str) -> Value {
-        let app = self.service.config.app_id.clone();
+        let app = self.service.app_id.clone();
         self.call(method, &app, payload)
     }
 
@@ -228,6 +226,24 @@ fn get_state_is_open_and_subscribable() {
     assert_eq!(h.call("getState", "x", "{}")["subscribed"], false);
     for bad in [r#"{"subscribe":1}"#, r#"{"other":true}"#, "[]", "nope"] {
         assert_eq!(h.call("getState", "x", bad)["returnValue"], false, "{bad}");
+    }
+}
+
+#[test]
+fn a_successful_change_returns_state_without_subscribing() {
+    for (config, method, payload) in [
+        (config(), "setTarget", r#"{"target":"effects"}"#),
+        (slim_config(), "setEnabled", r#"{"enabled":true}"#),
+        (config(), "setPreferences", r#"{"autostart":true}"#),
+    ] {
+        let mut h = Harness::new(config, None);
+        let now = h.at(0);
+        let reply = h.service.request(&mut h.bus, method, APP_ID, payload, now);
+        let state: Value = serde_json::from_str(&reply.payload).unwrap();
+        assert_eq!(state["returnValue"], true, "{method}");
+        assert_eq!(state["power"], "unknown", "{method}");
+        assert!(state.get("subscribed").is_none(), "{method}");
+        assert!(!reply.subscribe, "{method}");
     }
 }
 
@@ -729,6 +745,8 @@ fn a_lost_video_subscription_reads_unknown_and_is_renewed_until_live() {
     let now = h.at(200);
     h.service.video(&mut h.bus, &lost, now);
     assert_eq!(h.bus.published.last().unwrap()["video"], "unknown");
+    let now = h.at(5_199);
+    h.service.video(&mut h.bus, &lost, now);
     assert!(h.tick(5_199));
     assert_eq!(video_renewals(&h), 0);
     assert!(h.tick(5_200));

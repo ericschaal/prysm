@@ -104,7 +104,6 @@ impl Identity {
     #[must_use]
     pub fn config(&self) -> Config {
         Config {
-            flavor: self.flavor,
             app_id: self.app_id.clone(),
             program: self.worker.clone(),
             spec: match self.flavor {

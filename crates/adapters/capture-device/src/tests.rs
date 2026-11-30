@@ -1,13 +1,23 @@
 use super::*;
-use crate::source::{Capture, CaptureResult, Check, Deadlines, DeviceFrames};
+use crate::source::Deadlines;
 use prysm_capture_device_sys::{CaptureError, CaptureSink};
 use prysm_core::{Frame, PixelFormat};
-use prysm_ports::{AdapterSettings, Error, Escalation, Fix, Pull, Registry, Settings, chain};
+use prysm_ports::{
+    AdapterSettings, Error, Escalation, Fix, OwnerThread, Pull, Registry, Settings, chain,
+};
 use prysm_testkit::{eventually, within};
 use std::error::Error as _;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
+
+type CaptureResult = Result<(), CaptureError>;
+type Capture = Box<dyn FnOnce(&Arc<dyn CaptureSink>) -> CaptureResult + Send>;
+type Check = Box<dyn FnOnce() -> Result<()> + Send>;
+
+fn start_worker(check: Check, capture: Capture, deadlines: Deadlines) -> Result<OwnerThread> {
+    source::start(deadlines, &Hangup::default(), check, capture)
+}
 
 const LIMIT: Duration = Duration::from_secs(5);
 const SHORT: Duration = Duration::from_millis(50);
@@ -87,7 +97,7 @@ fn admitted() -> Check {
     Box::new(|| Ok(()))
 }
 
-fn start(capture: Capture, deadlines: Deadlines) -> mpsc::Receiver<Result<DeviceFrames>> {
+fn start(capture: Capture, deadlines: Deadlines) -> mpsc::Receiver<Result<OwnerThread>> {
     start_checked(admitted(), capture, deadlines)
 }
 
@@ -95,23 +105,23 @@ fn start_checked(
     check: Check,
     capture: Capture,
     deadlines: Deadlines,
-) -> mpsc::Receiver<Result<DeviceFrames>> {
+) -> mpsc::Receiver<Result<OwnerThread>> {
     let (done, started) = mpsc::channel();
     thread::spawn(move || {
-        let _ = done.send(DeviceFrames::start(check, capture, deadlines));
+        let _ = done.send(start_worker(check, capture, deadlines));
     });
     started
 }
 
 /// An opened source plus the native capture driving it.
-fn opened() -> (DeviceFrames, Native) {
+fn opened() -> (OwnerThread, Native) {
     let (capture, native) = native();
     let started = start(capture, TEST);
     native.ready();
     (started.recv_timeout(LIMIT).unwrap().unwrap(), native)
 }
 
-fn close(frames: DeviceFrames) -> mpsc::Receiver<Result<()>> {
+fn close(frames: OwnerThread) -> mpsc::Receiver<Result<()>> {
     let (done, closed) = mpsc::channel();
     thread::spawn(move || {
         let _ = done.send(Box::new(frames).close());
@@ -120,7 +130,7 @@ fn close(frames: DeviceFrames) -> mpsc::Receiver<Result<()>> {
 }
 
 /// Close, let the capture stop, and expect certified release.
-fn closes_cleanly(frames: DeviceFrames, native: &Native) {
+fn closes_cleanly(frames: OwnerThread, native: &Native) {
     let closed = close(frames);
     native.wait_stopped();
     native.released();
@@ -139,6 +149,23 @@ fn open_waits_for_readiness_not_frames() {
         Pull::Quiet
     ));
     closes_cleanly(frames, &native);
+}
+
+#[test]
+fn cancellation_during_open_waits_for_device_release() {
+    let (capture, native) = native();
+    let stop = Hangup::default();
+    let opening = {
+        let stop = stop.clone();
+        thread::spawn(move || source::start(TEST, &stop, admitted(), capture))
+    };
+    native.sink();
+    stop.cut();
+    native.wait_stopped();
+    assert!(!opening.is_finished());
+    native.released();
+    let failure = opening.join().unwrap().unwrap_err();
+    assert!(failure.cause::<prysm_ports::Stopping>().is_some());
 }
 
 #[test]
@@ -219,9 +246,7 @@ fn open_timeout_reports_unconfirmed_release() {
         ready: SHORT,
         release: SHORT,
     };
-    let Err(error) = within(LIMIT, move || {
-        DeviceFrames::start(admitted(), capture, deadlines)
-    }) else {
+    let Err(error) = within(LIMIT, move || start_worker(admitted(), capture, deadlines)) else {
         panic!("open must time out");
     };
     assert!(native.stop_requested());
@@ -274,9 +299,7 @@ fn a_format_check_that_never_returns_is_bounded_by_the_ready_wait() {
         ready: SHORT,
         release: SHORT,
     };
-    let Err(error) = within(LIMIT, move || {
-        DeviceFrames::start(check, capture, deadlines)
-    }) else {
+    let Err(error) = within(LIMIT, move || start_worker(check, capture, deadlines)) else {
         panic!("open must time out");
     };
     let text = chain(&error);
@@ -309,9 +332,10 @@ fn newest_frame_wins() {
     ));
 
     native.frame(1);
-    assert_eq!(frames.pending_frame().unwrap().as_slice(), &[1; 96]);
+    assert_eq!(frames.peek().unwrap().as_slice(), &[1; 96]);
     native.frame(2);
-    let newest = frames.next_frame(LIMIT).unwrap().into_frame().unwrap();
+    let source: &mut dyn FrameSource = &mut frames;
+    let newest = source.next_frame(LIMIT).unwrap().into_frame().unwrap();
     assert_eq!(newest.as_slice(), &[2; 96]);
     assert!(matches!(
         frames.next_frame(Duration::ZERO).unwrap(),

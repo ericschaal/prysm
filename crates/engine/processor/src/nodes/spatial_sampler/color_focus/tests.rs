@@ -1,6 +1,6 @@
-use super::super::tests::{Configured, picture, strips};
+use super::super::tests::{Configured, TestPicture, picture, strips};
 use super::*;
-use crate::frames::{FrameView, Viewport};
+use crate::frames::Viewport;
 use crate::nodes::SpatialSampler;
 use prysm_core::{ColorFocusPercent, EdgeColors, SampleDensity};
 
@@ -76,7 +76,7 @@ fn percentile(values: &mut [f32], share: f32) -> f32 {
 const WIDTH: u32 = 640;
 const HEIGHT: u32 = 360;
 
-fn halves(left: Rgb, right: Rgb) -> FrameView {
+fn halves(left: Rgb, right: Rgb) -> TestPicture {
     picture(
         WIDTH,
         HEIGHT,
@@ -84,12 +84,12 @@ fn halves(left: Rgb, right: Rgb) -> FrameView {
     )
 }
 
-fn opposing() -> FrameView {
+fn opposing() -> TestPicture {
     halves([230, 80, 20], [20, 90, 230])
 }
 
 /// A magenta square at the top and a green disc at the left, on mid grey.
-fn objects_on_grey() -> FrameView {
+fn objects_on_grey() -> TestPicture {
     picture(WIDTH, HEIGHT, |x, y| {
         let (dx, dy) = (f64::from(x) - 40.0, f64::from(y) - 180.0);
         if (280..360).contains(&x) && y < 60 {
@@ -103,7 +103,7 @@ fn objects_on_grey() -> FrameView {
 }
 
 /// Hue across, lightness down.
-fn gradients() -> FrameView {
+fn gradients() -> TestPicture {
     picture(WIDTH, HEIGHT, |x, y| {
         let hue = f64::from(x) / f64::from(WIDTH) * 6.0;
         let light = 1.0 - 0.7 * f64::from(y) / f64::from(HEIGHT);
@@ -121,7 +121,7 @@ fn gradients() -> FrameView {
     })
 }
 
-fn random_blocks(seed: u64, side: u32, dark: bool) -> FrameView {
+fn random_blocks(seed: u64, side: u32, dark: bool) -> TestPicture {
     let columns = WIDTH.div_ceil(side);
     let mut random = Random(seed);
     let colors: Vec<Rgb> = (0..columns * HEIGHT.div_ceil(side))
@@ -136,7 +136,7 @@ fn random_blocks(seed: u64, side: u32, dark: bool) -> FrameView {
 }
 
 /// A dark scene: deep blue night with a dim orange window near the bottom.
-fn dark_scene() -> FrameView {
+fn dark_scene() -> TestPicture {
     picture(WIDTH, HEIGHT, |x, y| {
         if (420..470).contains(&x) && (300..340).contains(&y) {
             [90, 50, 10]
@@ -146,7 +146,7 @@ fn dark_scene() -> FrameView {
     })
 }
 
-fn accuracy_pictures() -> Vec<(&'static str, FrameView)> {
+fn accuracy_pictures() -> Vec<(&'static str, TestPicture)> {
     vec![
         ("Opposing halves", opposing()),
         ("Objects on grey", objects_on_grey()),
@@ -196,7 +196,7 @@ fn rebuild(sampler: &mut Configured, sizes: Sizes) {
 
 /// Per-LED distance between the two-part evaluation at `sizes` and the
 /// reference, in just-noticeable steps.
-fn errors(view: &FrameView, focus: u8, reach: u8, sizes: Sizes) -> Vec<f32> {
+fn errors(view: &TestPicture, focus: u8, reach: u8, sizes: Sizes) -> Vec<f32> {
     let plain = samples(&sampler(0, reach).process(view));
     let mut focused = sampler(focus, reach);
     let _ = focused.process(view);
@@ -313,7 +313,7 @@ fn evaluation_sizes_table() {
 }
 
 /// Small pictures for the property tests, cheap in a debug build.
-fn varied_pictures(width: u32, height: u32) -> Vec<FrameView> {
+fn varied_pictures(width: u32, height: u32) -> Vec<TestPicture> {
     let mut pictures = vec![
         picture(width, height, |_, _| [0, 0, 0]),
         picture(width, height, |_, _| [255, 255, 255]),

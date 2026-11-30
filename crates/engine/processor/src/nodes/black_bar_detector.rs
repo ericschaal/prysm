@@ -1,5 +1,5 @@
 use super::spatial_sampler::lattice_step;
-use crate::frames::{FrameView, PixelView, Viewport};
+use crate::frames::{PixelView, Viewport};
 use prysm_core::{Edge, Frame, PixelFormat, YuvRange};
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -249,7 +249,7 @@ impl BlackBarDetector {
         })
     }
 
-    pub fn process(&mut self, mut input: FrameView, now: Instant) -> FrameView {
+    pub fn detect(&mut self, frame: &Frame, now: Instant) -> Viewport {
         if self
             .last_scan
             .is_none_or(|last| now.saturating_duration_since(last) >= SCAN_INTERVAL)
@@ -260,19 +260,18 @@ impl BlackBarDetector {
                 .filter(|&gap| gap <= EVIDENCE_GAP)
                 .unwrap_or_default();
             self.last_scan = Some(now);
-            let observed = self.observe(&input.frame);
-            let tolerance = DEAD_BAND.px(lattice_step(input.frame.width(), input.frame.height()));
+            let observed = self.observe(frame);
+            let tolerance = DEAD_BAND.px(lattice_step(frame.width(), frame.height()));
             let mut proposals = [None; 4];
             for ((edge, observation), proposal) in
                 self.edges.iter_mut().zip(observed).zip(&mut proposals)
             {
                 *proposal = edge.propose(observation, now, elapsed, tolerance);
             }
-            self.commit(&input.frame, proposals);
+            self.commit(frame, proposals);
         }
-        input.viewport = viewport(&input.frame, self.crops())
-            .unwrap_or_else(|| Viewport::full_frame(input.frame.width(), input.frame.height()));
-        input
+        viewport(frame, self.crops())
+            .unwrap_or_else(|| Viewport::full_frame(frame.width(), frame.height()))
     }
 
     /// The confirmed crops, in the order of [`EDGES`].

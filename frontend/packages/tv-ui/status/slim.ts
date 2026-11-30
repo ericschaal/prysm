@@ -1,10 +1,4 @@
-import {
-  isCapturing,
-  isPaused,
-  isRefused,
-  problemOf,
-  slimLink,
-} from '@prysm/webos-platform';
+import { isCapturing, problemOf, slimLink } from '@prysm/webos-platform';
 import type { SavedPreferences } from '../preferences';
 import {
   noLights,
@@ -90,7 +84,7 @@ export function slimStatus(
   const modeActive = lighting?.kind === 'sync' || lighting?.kind === 'starting';
   if (!state.enabled && !modeActive)
     return note('Capture off', 'Choose Screen sync to use this TV’s picture.');
-  if (isPaused(state))
+  if (link === 'paused')
     return note(
       'Paused by Prysm',
       'Capture resumes when Prysm requests the picture.',
@@ -105,7 +99,7 @@ export function slimStatus(
       'Waiting for video',
       'Capture resumes when the video signal changes.',
     );
-  if (isRefused(state)) return refusedVideo('slim');
+  if (link === 'refused') return refusedVideo('slim');
   if (modeActive) return note('On', '');
   if (isCapturing(state)) return note('Sending the picture', '');
   return note('Power unknown', '');

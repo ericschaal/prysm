@@ -102,17 +102,13 @@ where
     I: Installer,
 {
     fn request(&mut self, bus: &mut sys::Bus, request: sys::Request<'_>) -> sys::Response {
-        let reply = self.service.request(
+        self.service.request(
             bus,
             request.method,
             request.sender,
             request.payload,
             Instant::now(),
-        );
-        sys::Response {
-            payload: reply.payload,
-            subscribe: reply.subscribe,
-        }
+        )
     }
 
     fn reply(&mut self, bus: &mut sys::Bus, index: usize, payload: &str) {

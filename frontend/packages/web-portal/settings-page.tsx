@@ -3,12 +3,11 @@ import {
   type AdapterSide,
   type ApplicationSnapshot,
 } from '@prysm/application-client';
-import { useNav, usePortal } from './portal-context';
+import { useChrome, useNav, usePortal } from './portal-context';
 import { ledCount, setupPart, unbroken, type SetupPart } from './adapters';
-import { saveDeveloper, useDeveloper } from './developer';
+import { saveDeveloper } from './developer';
 import { useDeviceName } from './device-name';
 import { CheckboxField } from './fields';
-import { FieldScopeProvider, useFieldErrors, useFieldScope } from './form';
 import type { ProcessingEditor } from './live-processing';
 import { BlackBars } from './processing';
 import { Group, RowFact, RowLink, RowSwitch } from './rows';
@@ -155,9 +154,7 @@ export function AboutPage({
 }: {
   snapshot: ApplicationSnapshot<unknown, unknown>;
 }) {
-  const developer = useDeveloper();
-  const errors = useFieldErrors();
-  const scope = useFieldScope(false, errors, false);
+  const { developer } = useChrome();
   return (
     <>
       <Group title="Now">
@@ -176,15 +173,13 @@ export function AboutPage({
       </Group>
       <Group title="This browser">
         <RowSwitch>
-          <FieldScopeProvider value={scope}>
-            <CheckboxField
-              path="developer"
-              label="Developer options"
-              help="Also offers a video file and “No lights” as a setup, for testing."
-              checked={developer}
-              onChange={saveDeveloper}
-            />
-          </FieldScopeProvider>
+          <CheckboxField
+            path="developer"
+            label="Developer options"
+            help="Also offers a video file and “No lights” as a setup, for testing."
+            checked={developer}
+            onChange={saveDeveloper}
+          />
         </RowSwitch>
       </Group>
     </>

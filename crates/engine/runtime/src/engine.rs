@@ -180,7 +180,7 @@ impl Core {
     async fn run(mut self, mut inbox: mpsc::Receiver<Command>) {
         self.check_output();
         loop {
-            let deadlines = self.deadlines();
+            let trial_expires = self.trial.as_ref().map(|(_, at)| *at);
             let command = tokio::select! {
                 biased;
                 command = inbox.recv() => command,
@@ -189,7 +189,7 @@ impl Core {
                     self.persist_mode().await;
                     continue;
                 }
-                due = deadlines.next() => {
+                due = Due::next(self.calibration_expires, trial_expires) => {
                     match due {
                         Due::Calibration => self.calibrate(None),
                         Due::Trial => self.reconfigure(|core| core.trial = None),

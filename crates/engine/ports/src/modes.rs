@@ -222,66 +222,71 @@ impl Modes {
     /// the section) with what is delivered instead, the reason naming the
     /// field in words, since the portal shows the reason without the field.
     pub fn check(&self, width: u32, height: u32, fps: u32) -> Result<(), ValidationError> {
-        let Self::Known { modes } = self else {
-            return Ok(());
-        };
-        if modes.is_empty() {
-            return Err(ValidationError::new(
-                "width",
-                "this source delivers no picture with these settings",
-            ));
+        match self {
+            Self::Unknown => Ok(()),
+            Self::Known { modes } => check_offered_modes(modes, width, height, fps),
         }
-        let mut wide = modes.iter().filter(|m| m.width.contains(width)).peekable();
-        if wide.peek().is_none() {
-            return Err(ValidationError::new(
-                "width",
-                format!(
-                    "this source delivers a width of {}",
-                    listed(modes.iter().map(Mode::width))
-                ),
-            ));
-        }
-        let mut sized = wide
-            .clone()
-            .filter(|m| m.height.contains(height))
-            .peekable();
-        if sized.peek().is_none() {
-            return Err(ValidationError::new(
-                "height",
-                format!(
-                    "at width {width} this source delivers a height of {}",
-                    listed(wide.map(Mode::height))
-                ),
-            ));
-        }
-        if sized.clone().any(|m| m.fps.contains(fps)) {
-            return Ok(());
-        }
-        Err(ValidationError::new(
-            "fps",
-            format!(
-                "at {width}x{height} this source delivers a frame rate of {}",
-                listed(sized.map(Mode::fps))
-            ),
-        ))
     }
 }
 
+/// Order advertised modes by width, height, then frame rate and discard duplicates.
+pub fn sorted_unique_modes(mut modes: Vec<Mode>) -> Vec<Mode> {
+    modes.sort_unstable();
+    modes.dedup();
+    modes
+}
+
+/// Check a request against the modes a source advertises.
+///
+/// # Errors
+/// The first unsupported width, height or frame rate, with the available alternatives.
+pub fn check_offered_modes(
+    modes: &[Mode],
+    width: u32,
+    height: u32,
+    fps: u32,
+) -> Result<(), ValidationError> {
+    if modes.iter().any(|mode| mode.contains(width, height, fps)) {
+        return Ok(());
+    }
+    let wide = modes.iter().filter(|mode| mode.width.contains(width));
+    let sized = wide.clone().filter(|mode| mode.height.contains(height));
+    let error = if let Some(rates) = listed(sized.map(Mode::fps)) {
+        ValidationError::new(
+            "fps",
+            format!("at {width}x{height} this source delivers a frame rate of {rates}"),
+        )
+    } else if let Some(heights) = listed(wide.map(Mode::height)) {
+        ValidationError::new(
+            "height",
+            format!("at width {width} this source delivers a height of {heights}"),
+        )
+    } else if let Some(widths) = listed(modes.iter().map(Mode::width)) {
+        ValidationError::new("width", format!("this source delivers a width of {widths}"))
+    } else {
+        ValidationError::new(
+            "width",
+            "this source delivers no picture with these settings",
+        )
+    };
+    Err(error)
+}
+
 /// `a, b or c`, sorted and without repeats, at most [`LISTED`] of them.
-fn listed(spans: impl Iterator<Item = Span>) -> String {
+fn listed(spans: impl Iterator<Item = Span>) -> Option<String> {
     let spans: BTreeSet<_> = spans.collect();
     let more = spans.len().saturating_sub(LISTED);
     let mut shown: Vec<_> = spans.iter().take(LISTED).map(Span::to_string).collect();
     let last = if more > 0 {
         format!("{more} more")
     } else {
-        shown.pop().expect("at least one available span")
+        shown.pop()?
     };
-    if shown.is_empty() {
+    Some(if shown.is_empty() {
         last
     } else {
         format!("{} or {last}", shown.join(", "))
-    }
+    })
 }
 
 #[cfg(test)]

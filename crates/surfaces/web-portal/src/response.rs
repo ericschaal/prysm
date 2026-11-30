@@ -58,6 +58,14 @@ pub(crate) fn secure(response: &mut Response) {
     }
 }
 
+/// A single JSON data event, including its terminating blank line.
+pub(crate) fn event_data(value: &impl Serialize) -> serde_json::Result<Bytes> {
+    let mut event = b"data: ".to_vec();
+    serde_json::to_writer(&mut event, value)?;
+    event.extend_from_slice(b"\n\n");
+    Ok(event.into())
+}
+
 /// `200 text/event-stream` carrying `events` until they end, the client
 /// leaves or the portal shuts down.
 pub(crate) fn event_stream(

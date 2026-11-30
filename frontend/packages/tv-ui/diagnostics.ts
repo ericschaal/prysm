@@ -5,10 +5,8 @@ import {
   fullPortal,
   isCapturing,
   isEnabled,
-  isPaused,
-  isRefused,
   problemOf,
-  slimEncoding,
+  slimLink,
   type State,
 } from '@prysm/webos-platform';
 /** The short names of the slim stream encodings (chosen in Prysm's portal). */
@@ -49,8 +47,9 @@ const phaseNames = {
 
 function capturingText(state: State) {
   if (isCapturing(state)) return 'yes';
-  if (isPaused(state)) return 'no, paused by Prysm (lights off)';
-  if (isRefused(state)) return `no. ${REFUSED_VIDEO}`;
+  const link = slimLink(state)?.state;
+  if (link === 'paused') return 'no, paused by Prysm (lights off)';
+  if (link === 'refused') return `no. ${REFUSED_VIDEO}`;
   return 'no';
 }
 
@@ -71,7 +70,8 @@ export function diagnostics(state: State | null, problem = ''): string {
     `Capture rate: ${captureRate(state) ?? 'not measured'}`,
   ];
   if (state.flavor === 'slim') {
-    const encoding = slimEncoding(state);
+    const link = slimLink(state);
+    const encoding = link?.state === 'sending' ? link.encoding : null;
     lines.push(
       `Prysm address: ${state.preferences.prysm_address ?? 'not set'}`,
       `Stream encoding: ${encoding ? `${encodingName(encoding)} in use` : 'none in use'}`,

@@ -12,7 +12,7 @@ use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
 use image::ExtendedColorType;
 use image::codecs::jpeg::JpegEncoder;
-use prysm_core::{Frame, Viewport};
+use prysm_core::Viewport;
 use prysm_protocol::{PreviewEvent, PreviewFrame, PreviewViewport};
 use prysm_runtime::Preview;
 use std::sync::{Mutex, PoisonError};
@@ -77,43 +77,42 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 fn sse(event: &PreviewEvent) -> Bytes {
-    match serde_json::to_string(event) {
-        Ok(json) => Bytes::from(format!("data: {json}\n\n")),
-        Err(_) => Bytes::from_static(
+    crate::response::event_data(event).unwrap_or_else(|_| {
+        Bytes::from_static(
             b"data: {\"type\":\"unavailable\",\"message\":\"preview serialization failed\"}\n\n",
-        ),
+        )
+    })
+}
+
+fn event(preview: &Preview) -> PreviewEvent {
+    match encode_frame(preview) {
+        Ok(frame) => PreviewEvent::Frame(frame),
+        Err(message) => PreviewEvent::Unavailable { message },
     }
 }
 
-/// Encode one preview. Blocking: the JPEG encoder runs here.
-pub(crate) fn event(preview: &Preview) -> PreviewEvent {
+fn encode_frame(preview: &Preview) -> Result<PreviewFrame, String> {
     let frame = &preview.frame;
-    let image = match downscale(frame) {
-        Ok(image) => image,
-        Err(message) => {
-            return PreviewEvent::Unavailable {
-                message: message.into(),
-            };
-        }
-    };
+    let (width, height) = preview_size(frame.width(), frame.height());
+    let full = Viewport::full_frame(frame.width(), frame.height());
+    let pixels =
+        prysm_runtime::sample_rgb(frame, full, width, height).map_err(|error| error.to_string())?;
     let mut jpeg = Vec::new();
-    if let Err(error) = JpegEncoder::new_with_quality(&mut jpeg, QUALITY).encode(
-        &image.rgb,
-        image.width,
-        image.height,
-        ExtendedColorType::Rgb8,
-    ) {
-        return PreviewEvent::Unavailable {
-            message: format!("cannot encode the preview: {error}"),
-        };
-    }
+    JpegEncoder::new_with_quality(&mut jpeg, QUALITY)
+        .encode(
+            pixels.as_flattened(),
+            width,
+            height,
+            ExtendedColorType::Rgb8,
+        )
+        .map_err(|error| format!("cannot encode the preview: {error}"))?;
     let viewport = preview.viewport;
-    PreviewEvent::Frame(PreviewFrame {
+    Ok(PreviewFrame {
         sequence: preview.sequence,
         source_width: frame.width(),
         source_height: frame.height(),
-        width: image.width,
-        height: image.height,
+        width,
+        height,
         viewport: PreviewViewport {
             x: viewport.x,
             y: viewport.y,
@@ -124,35 +123,19 @@ pub(crate) fn event(preview: &Preview) -> PreviewEvent {
     })
 }
 
-pub(crate) struct Rgb {
-    pub width: u32,
-    pub height: u32,
-    pub rgb: Vec<u8>,
-}
-
-/// The whole frame scaled (nearest pixel) to at most [`LONGEST_SIDE`] on its
-/// longer side, keeping its aspect ratio. Reads only the sampled pixels.
-pub(crate) fn downscale(frame: &Frame) -> Result<Rgb, &'static str> {
-    let (source_width, source_height) = (frame.width(), frame.height());
-    let longest = source_width.max(source_height).max(LONGEST_SIDE);
-    let width = scale(LONGEST_SIDE, source_width, longest).max(1);
-    let height = scale(LONGEST_SIDE, source_height, longest).max(1);
-    let full = Viewport::full_frame(source_width, source_height);
-    let rgb = prysm_runtime::sample_rgb(frame, full, width, height)?.into_flattened();
-    Ok(Rgb { width, height, rgb })
-}
-
-/// `value * numerator / denominator` without overflow; below `numerator`
-/// whenever `value < denominator`.
-fn scale(value: u32, numerator: u32, denominator: u32) -> u32 {
-    let scaled = u64::from(value) * u64::from(numerator) / u64::from(denominator);
-    u32::try_from(scaled).unwrap_or(u32::MAX)
+fn preview_size(width: u32, height: u32) -> (u32, u32) {
+    let longest = u64::from(width.max(height).max(LONGEST_SIDE));
+    let scale = |side: u32| {
+        let scaled = u64::from(side) * u64::from(LONGEST_SIDE) / longest;
+        u32::try_from(scaled.max(1)).expect("preview fits within LONGEST_SIDE")
+    };
+    (scale(width), scale(height))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prysm_core::{EdgeColors, PixelFormat};
+    use prysm_core::{EdgeColors, Frame, PixelFormat};
 
     fn preview(frame: Frame) -> Preview {
         Preview {
@@ -208,12 +191,14 @@ mod tests {
 
     #[test]
     fn small_and_portrait_frames_keep_their_shape() {
-        let small = downscale(&Frame::dummy(16, 9).unwrap()).unwrap();
-        assert_eq!((small.width, small.height), (16, 9));
-        let portrait = downscale(&Frame::dummy(600, 1200).unwrap()).unwrap();
-        assert_eq!((portrait.width, portrait.height), (240, 480));
-        let sliver = downscale(&Frame::dummy(4000, 1).unwrap()).unwrap();
-        assert_eq!((sliver.width, sliver.height), (480, 1));
+        for (width, height, expected) in [
+            (16, 9, (16, 9)),
+            (600, 1200, (240, 480)),
+            (4000, 1, (480, 1)),
+        ] {
+            let encoded = frame(event(&preview(Frame::dummy(width, height).unwrap())));
+            assert_eq!((encoded.width, encoded.height), expected);
+        }
     }
 
     #[test]

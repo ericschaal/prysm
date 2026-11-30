@@ -34,14 +34,8 @@ impl std::fmt::Display for Stop {
 }
 
 /// Records the stop reason and wakes everything waiting for it. Cheap to clone.
-#[derive(Debug, Clone)]
-pub struct StopHandle(Arc<watch::Sender<Option<Stop>>>);
-
-impl Default for StopHandle {
-    fn default() -> Self {
-        Self(Arc::new(watch::channel(None).0))
-    }
-}
+#[derive(Debug, Clone, Default)]
+pub struct StopHandle(watch::Sender<Option<Stop>>);
 
 impl StopHandle {
     /// Record `stop` unless a reason is already recorded.

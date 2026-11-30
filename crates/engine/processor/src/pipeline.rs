@@ -21,21 +21,15 @@ use std::time::Instant;
 /// of threads.
 #[derive(Debug)]
 pub struct PrysmProcessor {
-    pipeline: Pipeline,
-    layout: Option<FrameLayout>,
-    last_viewport: Option<Viewport>,
-    workers: Workers,
-}
-
-/// Settings and nodes in processing order, configured together.
-#[derive(Debug)]
-struct Pipeline {
     config: Config,
     detector: Option<BlackBarDetector>,
     sampler: SpatialSampler,
     smoother: Option<TemporalSmoother>,
     /// Final brightness multiplier; absent when all output adjustments are neutral.
     output_gain: Option<f32>,
+    layout: Option<FrameLayout>,
+    last_viewport: Option<Viewport>,
+    workers: Workers,
 }
 
 /// A layout change restarts black-bar detection and temporal history.
@@ -66,13 +60,11 @@ impl PrysmProcessor {
     /// the calling thread. The pool's threads end when the processor is dropped.
     pub fn with_threads(config: &Config, threads: NonZeroUsize) -> Self {
         let mut processor = Self {
-            pipeline: Pipeline {
-                config: *config,
-                detector: None,
-                sampler: SpatialSampler::default(),
-                smoother: None,
-                output_gain: None,
-            },
+            config: *config,
+            detector: None,
+            sampler: SpatialSampler::default(),
+            smoother: None,
+            output_gain: None,
             layout: None,
             last_viewport: None,
             workers: Workers::new(threads),
@@ -90,21 +82,20 @@ impl PrysmProcessor {
     /// Apply processing settings without discarding unrelated temporal history.
     /// Call this when configuration changes, before processing the next frame.
     pub fn configure(&mut self, config: &Config) {
-        let pipeline = &mut self.pipeline;
-        pipeline.detector = config
+        self.detector = config
             .remove_black_bars
-            .then(|| pipeline.detector.take().unwrap_or_default());
-        pipeline.smoother = match pipeline.smoother.take() {
+            .then(|| self.detector.take().unwrap_or_default());
+        self.smoother = match self.smoother.take() {
             Some(smoother) => smoother.reconfigured(config),
             None => TemporalSmoother::new(config),
         };
         let gain = config.brightness_percent.as_ratio();
-        pipeline.output_gain = (!config.saturation_boost_percent.is_neutral()
+        self.output_gain = (!config.saturation_boost_percent.is_neutral()
             || !config.dark_floor_percent.is_neutral()
             || !config.correction.is_identity()
             || gain < 1.0)
             .then_some(gain);
-        pipeline.config = *config;
+        self.config = *config;
     }
 
     /// Process a single frame using the current monotonic time for smoothing.
@@ -153,11 +144,7 @@ impl PrysmProcessor {
         let mut edge_colors = if layout.is_sampled() {
             self.sample(frame, now, &mut mark)
         } else {
-            EdgeColors::black(
-                layout.width,
-                layout.height,
-                self.pipeline.config.sample_density,
-            )
+            EdgeColors::black(layout.width, layout.height, self.config.sample_density)
         };
 
         self.adjust_output(&mut edge_colors, mark);
@@ -166,18 +153,16 @@ impl PrysmProcessor {
 
     /// The stages before the output: black bars, sampling and smoothing.
     fn sample(&mut self, frame: Frame, now: Instant, mut mark: impl FnMut(Stage)) -> EdgeColors {
-        let pipeline = &mut self.pipeline;
-        let mut view = FrameView::new(frame);
-        if let Some(detector) = &mut pipeline.detector {
-            view = detector.process(view, now);
+        let mut view = FrameView::new(&frame);
+        if let Some(detector) = &mut self.detector {
+            view.viewport = detector.detect(&frame, now);
             mark(Stage::BlackBars);
         }
         self.last_viewport = Some(view.viewport);
         let mut edge_colors =
-            pipeline
-                .sampler
-                .process_with(&view, &pipeline.config, &self.workers, &mut mark);
-        if let Some(smoother) = &mut pipeline.smoother {
+            self.sampler
+                .process_with(&view, &self.config, &self.workers, &mut mark);
+        if let Some(smoother) = &mut self.smoother {
             edge_colors = smoother.process(edge_colors, now);
             mark(Stage::Smoothing);
         }
@@ -187,20 +172,20 @@ impl PrysmProcessor {
     /// Forgets black-bar evidence and temporal history, for a new frame
     /// layout. The sampler's geometry follows the picture size by itself.
     fn reset(&mut self) {
-        if let Some(detector) = &mut self.pipeline.detector {
+        if let Some(detector) = &mut self.detector {
             *detector = BlackBarDetector::default();
         }
-        if let Some(smoother) = &mut self.pipeline.smoother {
+        if let Some(smoother) = &mut self.smoother {
             smoother.reset();
         }
     }
 
     /// Boost chroma, apply the dark floor and calibration, then scale brightness.
     fn adjust_output(&self, edges: &mut EdgeColors, mut mark: impl FnMut(Stage)) {
-        let Some(gain) = self.pipeline.output_gain else {
+        let Some(gain) = self.output_gain else {
             return;
         };
-        let config = &self.pipeline.config;
+        let config = &self.config;
         for strip in [
             &mut edges.top,
             &mut edges.right,
@@ -257,9 +242,9 @@ mod tests {
         }
     }
 
-    fn detector(pipeline: &Pipeline) -> Node {
+    fn detector(processor: &PrysmProcessor) -> Node {
         let fresh = format!("{:?}", BlackBarDetector::default());
-        pipeline.detector.as_ref().map_or(Node::Off, |detector| {
+        processor.detector.as_ref().map_or(Node::Off, |detector| {
             if format!("{detector:?}") == fresh {
                 Node::Fresh
             } else {
@@ -268,8 +253,8 @@ mod tests {
         })
     }
 
-    fn smoother(pipeline: &Pipeline, config: &Config) -> Node {
-        pipeline.smoother.as_ref().map_or(Node::Off, |smoother| {
+    fn smoother(processor: &PrysmProcessor, config: &Config) -> Node {
+        processor.smoother.as_ref().map_or(Node::Off, |smoother| {
             let fresh = TemporalSmoother::new(config).expect("smoothing is on");
             if format!("{smoother:?}") == format!("{fresh:?}") {
                 Node::Fresh
@@ -283,11 +268,11 @@ mod tests {
     fn processor(detector: Node, smoother: Node) -> (PrysmProcessor, Config) {
         let config = config(detector != Node::Off, smoother != Node::Off);
         let mut processor = PrysmProcessor::with_threads(&config, NonZeroUsize::MIN);
-        let frame = crate::frames::FrameView::new(prysm_core::Frame::dummy(64, 36).unwrap());
-        if let (Node::Learned, Some(node)) = (detector, &mut processor.pipeline.detector) {
-            let _ = node.process(frame, Instant::now());
+        let frame = prysm_core::Frame::dummy(64, 36).unwrap();
+        if let (Node::Learned, Some(node)) = (detector, &mut processor.detector) {
+            let _ = node.detect(&frame, Instant::now());
         }
-        if let (Node::Learned, Some(node)) = (smoother, &mut processor.pipeline.smoother) {
+        if let (Node::Learned, Some(node)) = (smoother, &mut processor.smoother) {
             let _ = node.process(EdgeColors::default(), Instant::now());
         }
         (processor, config)
@@ -329,9 +314,8 @@ mod tests {
                 Reset => processor.reset(),
                 _ => processor.configure(&config),
             }
-            let pipeline = &processor.pipeline;
             assert_eq!(
-                (detector(pipeline), smoother(pipeline, &config)),
+                (detector(&processor), smoother(&processor, &config)),
                 expected,
                 "{before_detector:?}, {before_smoother:?} after {event:?}"
             );
@@ -341,14 +325,14 @@ mod tests {
     #[test]
     fn the_output_stage_exists_only_when_a_step_is_not_neutral() {
         let mut processor = PrysmProcessor::with_threads(&Config::default(), NonZeroUsize::MIN);
-        assert!(processor.pipeline.output_gain.is_none());
+        assert!(processor.output_gain.is_none());
         for brightness in [100, 101, 255] {
             let config = Config {
                 brightness_percent: BrightnessPercent(brightness),
                 ..Config::default()
             };
             processor.configure(&config);
-            assert!(processor.pipeline.output_gain.is_none(), "{brightness}");
+            assert!(processor.output_gain.is_none(), "{brightness}");
         }
         for config in [
             Config {
@@ -369,7 +353,7 @@ mod tests {
             },
         ] {
             processor.configure(&config);
-            assert!(processor.pipeline.output_gain.is_some(), "{config:?}");
+            assert!(processor.output_gain.is_some(), "{config:?}");
         }
     }
 }

@@ -58,8 +58,9 @@ export function pathOf(lighting: LightingSituation): PathState {
   }
 }
 
-/** What the saved lights are, beyond their identity. */
-export interface SavedLights {
+/** The saved adapter as shown in its section editor. */
+interface SavedSection {
+  identity: string;
   /** Their own effects' name, such as `WLED effects`. */
   effects?: string;
   /** How many LEDs Prysm sends them: the configured edges' total. */
@@ -88,7 +89,7 @@ function issueStatus(issue: OutputIssue, identity: string): Status {
 
 /**
  * The video source's or the lights' status, from the live state alone.
- * `identity` names the saved section (`WLED at wled.local · 120 LEDs`), or is
+ * `saved` describes the selected adapter and its capabilities, or is
  * `null` while it is not set up; `stalled`: waiting for the picture has
  * lasted too long to be a start.
  */
@@ -100,16 +101,14 @@ export function sectionStatus(
     path,
     lighting: situation,
   }: Pick<Portal, 'online' | 'snapshot' | 'path' | 'lighting'>,
-  identity: string | null,
+  saved: SavedSection | null,
   stalled: boolean,
-  lights: SavedLights = {},
 ): Status {
   const capture = section === 'capture';
-  const effects = lights.effects ?? 'Device effects';
   const { target, device } = snapshot;
   const failure = situationFailure(situation);
   const outputIssue = device.issue;
-  if (identity === null)
+  if (!saved)
     return {
       tone: 'idle',
       title: 'Not set up yet',
@@ -117,6 +116,7 @@ export function sectionStatus(
         ? 'Save a source below to start using it.'
         : 'Save the lights below to start using them.',
     };
+  const { identity, effects = 'Device effects' } = saved;
   if (!online)
     return { tone: 'idle', title: 'Waiting for the connection…', detail: '' };
   // A target or session state newer than this page: never "Starting…".
@@ -200,7 +200,7 @@ export function sectionStatus(
         detail: `${Math.round(path.input.fps)} fps`,
         picture: true,
       };
-    const differ = ledCountsDiffer(device.led_count, lights.leds);
+    const differ = ledCountsDiffer(device.led_count, saved.leds);
     if (differ)
       return { tone: 'warning', title: 'LED counts differ', detail: differ };
     const brightness = device.brightness_percent;

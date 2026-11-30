@@ -1,4 +1,4 @@
-use crate::{Error, Hangup, Pull, Result, Stopping};
+use crate::{Error, FrameSource, Hangup, Pull, Result, Stopping};
 use prysm_core::Frame;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
@@ -264,6 +264,16 @@ impl std::fmt::Debug for OwnerThread {
         f.debug_struct("OwnerThread")
             .field("what", &self.what)
             .finish_non_exhaustive()
+    }
+}
+
+impl FrameSource for OwnerThread {
+    fn next_frame(&mut self, timeout: Duration) -> Result<Pull> {
+        OwnerThread::next_frame(self, timeout)
+    }
+
+    fn close(self: Box<Self>) -> Result<()> {
+        OwnerThread::close(*self)
     }
 }
 

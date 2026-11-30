@@ -108,8 +108,10 @@ export function SetupWizard({ close }: { close: (notice: string) => void }) {
   const errors = useFieldErrors();
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState('');
-  const [notice, setNotice] = useState('');
+  const [status, setStatus] = useState<{
+    tone: 'warning' | 'error';
+    message: string;
+  } | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   /**
@@ -131,8 +133,7 @@ export function SetupWizard({ close }: { close: (notice: string) => void }) {
   function goTo(next: number) {
     setStep(next);
     setAttempted(false);
-    setFailure('');
-    setNotice('');
+    setStatus(null);
     setFocus({ heading: true });
   }
   function reload() {
@@ -141,7 +142,7 @@ export function SetupWizard({ close }: { close: (notice: string) => void }) {
     setGeneration((count) => count + 1);
     errors.clearServer();
     goTo(2);
-    setNotice(staleNotice);
+    setStatus({ tone: 'warning', message: staleNotice });
   }
   async function finish(lighting: boolean) {
     if (locked) return;
@@ -150,8 +151,7 @@ export function SetupWizard({ close }: { close: (notice: string) => void }) {
       return;
     }
     setBusy(true);
-    setFailure('');
-    setNotice('');
+    setStatus(null);
     try {
       await commands.configureSetup(
         revision,
@@ -172,7 +172,7 @@ export function SetupWizard({ close }: { close: (notice: string) => void }) {
         errors.setServer({ [field]: refusal(adapter, field) });
       }
       setStep(stepOf(field));
-      setFailure(saveProblem(reason));
+      setStatus({ tone: 'error', message: saveProblem(reason) });
       setFocus({ field });
       return;
     }
@@ -196,16 +196,16 @@ export function SetupWizard({ close }: { close: (notice: string) => void }) {
     setAttempted(true);
     const [invalid] = Object.keys(errors.local);
     if (invalid) {
-      setFailure('Check the marked field to continue.');
+      setStatus({
+        tone: 'error',
+        message: 'Check the marked field to continue.',
+      });
       setFocus({ field: invalid });
       return;
     }
     goTo(step + 1);
   }
   const side = sides[step];
-  let tone: 'error' | 'warning' | undefined;
-  if (failure) tone = 'error';
-  else if (notice) tone = 'warning';
   let submitLabel = 'Save and start screen sync';
   if (step < 2) submitLabel = 'Next';
   else if (busy) submitLabel = 'Saving…';
@@ -262,7 +262,7 @@ export function SetupWizard({ close }: { close: (notice: string) => void }) {
             base={base[side]}
             onChange={(value) => {
               setDraft((current) => ({ ...current, [side]: value }));
-              setFailure('');
+              setStatus(null);
             }}
           />
         ) : (
@@ -281,12 +281,12 @@ export function SetupWizard({ close }: { close: (notice: string) => void }) {
       </FieldScopeProvider>
       <p
         className="form-status"
-        data-tone={tone}
+        data-tone={status?.tone}
         role="status"
         tabIndex={-1}
         data-form-alert
       >
-        {failure || notice}
+        {status?.message}
       </p>
       <div className="actions">
         {step > 0 ? (

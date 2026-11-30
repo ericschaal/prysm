@@ -1,5 +1,5 @@
 use super::{BlackBarDetector, Candidate, EdgeCrop, Px, Sighting};
-use crate::frames::{FrameView, Viewport, yuyv_frame_from_luma};
+use crate::frames::{Viewport, yuyv_frame_from_luma};
 use prysm_core::{Frame, PixelFormat, YuvRange, YuvStandardMatrix};
 use std::time::{Duration, Instant};
 
@@ -48,12 +48,7 @@ fn viewport(bars: [u32; 4]) -> Viewport {
 }
 
 fn at(detector: &mut BlackBarDetector, frame: &Frame, start: Instant, millis: u64) -> Viewport {
-    detector
-        .process(
-            FrameView::new(frame.clone()),
-            start + Duration::from_millis(millis),
-        )
-        .viewport
+    detector.detect(frame, start + Duration::from_millis(millis))
 }
 
 fn feed(
@@ -212,12 +207,8 @@ fn genuine_aspect_changes_are_slow_inward_and_fast_outward_at_different_rates() 
             let mut first_change = None;
             for i in 0..=2 * fps {
                 let elapsed = f64::from(i) / f64::from(fps);
-                let crop = detector
-                    .process(
-                        FrameView::new(frame.clone()),
-                        start + Duration::from_secs_f64(offset + elapsed),
-                    )
-                    .viewport;
+                let crop =
+                    detector.detect(frame, start + Duration::from_secs_f64(offset + elapsed));
                 if crop == expected && first_change.is_none() {
                     first_change = Some(elapsed);
                 }
@@ -260,10 +251,7 @@ fn repeated_or_earlier_times_do_not_advance_or_reset_evidence() {
         start,
         start + Duration::from_millis(1000),
     ] {
-        assert_eq!(
-            detector.process(FrameView::new(full.clone()), now).viewport,
-            before
-        );
+        assert_eq!(detector.detect(&full, now), before);
     }
     assert_eq!(
         feed(&mut detector, &boxed, start, 1050, 1600),

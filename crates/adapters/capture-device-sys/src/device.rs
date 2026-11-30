@@ -64,13 +64,7 @@ pub fn list_formats(device: &str) -> Option<Vec<prysm_ports::Mode>> {
         let _ = device;
         None
     };
-    formats.map(|formats| {
-        formats
-            .into_iter()
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect()
-    })
+    formats.map(prysm_ports::sorted_unique_modes)
 }
 
 /// Check whether the selected capture device can be asked about its formats

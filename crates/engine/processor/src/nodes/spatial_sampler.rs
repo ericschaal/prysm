@@ -230,12 +230,12 @@ impl SpatialSampler {
     /// of threads. `mark` is told as each stage ends.
     pub fn process_with(
         &mut self,
-        view: &FrameView,
+        view: &FrameView<'_>,
         config: &Config,
         workers: &Workers,
         mark: &mut impl FnMut(Stage),
     ) -> EdgeColors {
-        let (width, height) = (view.viewport_width(), view.viewport_height());
+        let (width, height) = (view.viewport.width, view.viewport.height);
         if width == 0 || height == 0 {
             return EdgeColors::black(width, height, config.sample_density);
         }
@@ -256,8 +256,8 @@ impl SpatialSampler {
         }
         let (cells, step) = (&geometry.cells, geometry.step);
         workers.for_each_chunk(&mut self.cell_colors, CELL_CHUNK, |offset, colors| {
-            for (color, &[x0, y0, x1, y1]) in colors.iter_mut().zip(&cells[offset..]) {
-                *color = view.average_linear_every(x0, y0, x1, y1, step);
+            for (color, &cell) in colors.iter_mut().zip(&cells[offset..]) {
+                *color = view.average_cell(cell, step);
             }
         });
         mark(Stage::CellAverages);
@@ -326,10 +326,10 @@ mod tests {
         }
 
         /// [`SpatialSampler::process_with`] on the caller's thread alone, unobserved.
-        pub(super) fn process(&mut self, view: &FrameView) -> EdgeColors {
+        pub(super) fn process(&mut self, picture: &TestPicture) -> EdgeColors {
             let config = self.config;
             self.sampler
-                .process_with(view, &config, &Workers::default(), &mut |_| {})
+                .process_with(&picture.view(), &config, &Workers::default(), &mut |_| {})
         }
 
         /// Builds the geometry of a `width` x `height` picture.
@@ -358,18 +358,37 @@ mod tests {
         }
     }
 
+    #[derive(Debug, Clone)]
+    pub(super) struct TestPicture {
+        frame: Frame,
+        pub(super) viewport: Viewport,
+    }
+
+    impl TestPicture {
+        fn new(frame: Frame) -> Self {
+            let viewport = Viewport::full_frame(frame.width(), frame.height());
+            Self { frame, viewport }
+        }
+
+        fn view(&self) -> FrameView<'_> {
+            let mut view = FrameView::new(&self.frame);
+            view.viewport = self.viewport;
+            view
+        }
+    }
+
     pub(super) fn picture(
         width: u32,
         height: u32,
         pixel: impl Fn(u32, u32) -> [u8; 3],
-    ) -> FrameView {
+    ) -> TestPicture {
         let mut data = Vec::new();
         for y in 0..height {
             for x in 0..width {
                 data.extend(pixel(x, y));
             }
         }
-        FrameView::new(Frame::new(data, width, height, PixelFormat::RGB24).unwrap())
+        TestPicture::new(Frame::new(data, width, height, PixelFormat::RGB24).unwrap())
     }
 
     pub(super) fn strips(colors: &EdgeColors) -> [&ColorStrip; 4] {
@@ -391,7 +410,7 @@ mod tests {
                     let data = (0..66 * 34 * 2)
                         .map(|i: usize| i.to_le_bytes()[0].wrapping_add(seed))
                         .collect();
-                    let mut raw = FrameView::new(
+                    let mut raw = TestPicture::new(
                         Frame::new(data, 66, 34, PixelFormat::YUYV { range, matrix }).unwrap(),
                     );
                     raw.viewport = Viewport {
@@ -423,7 +442,7 @@ mod tests {
                 let data = (0..66 * 34 * 3 / 2)
                     .map(|i: usize| 16 + u8::try_from(i * 7 % 220).unwrap())
                     .collect();
-                let mut raw = FrameView::new(
+                let mut raw = TestPicture::new(
                     Frame::new(data, 66, 34, PixelFormat::NV12 { range, matrix }).unwrap(),
                 );
                 raw.viewport = Viewport {
@@ -432,7 +451,7 @@ mod tests {
                     width: 45,
                     height: 19,
                 };
-                let mut rgb = FrameView::new(
+                let mut rgb = TestPicture::new(
                     Frame::new(
                         prysm_core::nv12::nv12_to_rgb(&raw.frame).unwrap(),
                         66,
@@ -476,11 +495,12 @@ mod tests {
             height: 46,
         };
         let output = sampler.process(&view);
+        let sampled = view.view();
         let cells: Vec<_> = sampler
             .geometry
             .cells
             .iter()
-            .map(|&[x0, y0, x1, y1]| view.average_linear(x0, y0, x1, y1))
+            .map(|&[x0, y0, x1, y1]| sampled.average_linear(x0, y0, x1, y1))
             .collect();
         assert_eq!(sampler.cell_colors, cells);
         let mut rows = sampler.geometry.weights.chunks_exact(cells.len());
@@ -563,13 +583,14 @@ mod tests {
             ]
         });
         let _ = sampler.process(&view);
+        let sampled = view.view();
         for (&[x0, y0, x1, y1], &actual) in sampler.geometry.cells.iter().zip(&sampler.cell_colors)
         {
             let mut sum = [0.0_f64; 3];
             let mut count = 0.0;
             for y in (y0..y1).step_by(2) {
                 for x in (x0..x1).step_by(2) {
-                    let pixel = view.average_linear(x, y, x + 1, y + 1);
+                    let pixel = sampled.average_linear(x, y, x + 1, y + 1);
                     for (sum, value) in sum.iter_mut().zip([pixel.r, pixel.g, pixel.b]) {
                         *sum += f64::from(value);
                     }

@@ -106,28 +106,21 @@ impl Lighting {
 
     pub(super) async fn next(&mut self) -> Event {
         tokio::select! {
-            notice = async {
-                match self.active.as_mut() {
-                    Some(active) => active.next().await,
-                    None => std::future::pending().await,
-                }
-            } => Event::Session(notice),
+            notice = when_present(self.active.as_mut().map(Session::next)) => Event::Session(notice),
             observed = self.capture.next() => Event::Capture(observed),
             observed = self.output.next() => Event::Output(observed),
             result = Effect::next(&mut self.command) => Event::Power(result.and_then(|result| result)),
-            () = async {
-                match self.stopping_at {
-                    Some(at) => tokio::time::sleep_until(at).await,
-                    None => std::future::pending().await,
-                }
-            } => Event::StopTimedOut,
-            () = async {
-                match self.meter.as_mut() {
-                    Some(meter) => meter.tick().await,
-                    None => std::future::pending().await,
-                }
-            } => Event::Measure,
+            () = when_present(self.stopping_at.map(tokio::time::sleep_until)) => Event::StopTimedOut,
+            () = when_present(self.meter.as_mut().map(Meter::tick)) => Event::Measure,
         }
+    }
+}
+
+/// An absent event source stays pending for this turn of the lighting loop.
+async fn when_present<F: Future>(source: Option<F>) -> F::Output {
+    match source {
+        Some(source) => source.await,
+        None => std::future::pending().await,
     }
 }
 

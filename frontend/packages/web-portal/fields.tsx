@@ -183,26 +183,18 @@ export function NameField({
   maxChars: number;
 }) {
   const field = useField(path, help);
-  const [text, setText] = useState(value);
-  const [shown, setShown] = useState(value);
-  /** Only the user's own typing is checked: a saved name is kept as it is. */
-  const [typed, setTyped] = useState(false);
-  if (shown !== value) {
-    setShown(value);
-    setText(value);
-    setTyped(false);
-  }
+  const [draft, setDraft] = useState<{ base: string; text: string } | null>(
+    null,
+  );
+  if (draft && draft.base !== value) setDraft(null);
+  const text = draft?.text ?? value;
   const name = text.trim();
-  const problem = nameProblem(name, maxChars);
-  useCheck(path, typed ? problem : null);
+  const problem = draft ? nameProblem(name, maxChars) : null;
+  useCheck(path, problem);
   function commit() {
-    if (!typed || problem !== null) return;
-    setText(name);
-    setTyped(false);
-    if (name !== value) {
-      setShown(name);
-      onChange(name);
-    }
+    if (!draft || problem !== null) return;
+    setDraft(null);
+    if (name !== value) onChange(name);
   }
   return (
     <div className={classes('field', className)}>
@@ -215,8 +207,7 @@ export function NameField({
         onChange={(event) => {
           field.scope.edited(path);
           field.touch();
-          setTyped(true);
-          setText(event.currentTarget.value);
+          setDraft({ base: value, text: event.currentTarget.value });
         }}
         onBlur={() => {
           field.touch();

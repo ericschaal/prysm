@@ -12,11 +12,12 @@ use prysm_ports::chain;
 use prysm_webos_link::LightingTarget;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tracing::{debug, error, warn};
 
-pub use prysm_webos_luna_sys::MAX_PAYLOAD;
+pub use prysm_webos_luna_sys::{MAX_PAYLOAD, Response as Reply};
 /// Retry interval for a subscription without a successful subscribed reply.
 pub const RESUBSCRIBE: Duration = Duration::from_secs(5);
 
@@ -65,35 +66,10 @@ pub const STATE_KEY: &str = "/getState";
 
 /// The two subscriptions the service keeps, in call order: the
 /// discriminant is the call's index in [`WATCHES`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Watch {
     Power = 0,
     Video = 1,
-}
-
-/// When each subscription is renewed, unless it became live first.
-#[derive(Debug, Clone, Copy)]
-struct Renewals {
-    power: Option<Instant>,
-    video: Option<Instant>,
-}
-
-impl Renewals {
-    fn of(&mut self, watch: Watch) -> &mut Option<Instant> {
-        match watch {
-            Watch::Power => &mut self.power,
-            Watch::Video => &mut self.video,
-        }
-    }
-
-    fn observed(&mut self, watch: Watch, live: bool, now: Instant) {
-        let due = self.of(watch);
-        if live {
-            *due = None;
-        } else {
-            due.get_or_insert(now + RESUBSCRIBE);
-        }
-    }
 }
 
 /// `(uri, payload)` of each [`Watch`], in order.
@@ -114,14 +90,6 @@ pub trait Bus {
     fn publish(&mut self, payload: &str);
     /// Cancel and repeat a subscription call.
     fn resubscribe(&mut self, watch: Watch);
-}
-
-/// A reply to one request; `subscribe` asks the bus to add the caller to
-/// the `getState` subscribers before replying.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Reply {
-    pub payload: String,
-    pub subscribe: bool,
 }
 
 /// Why a call failed: the error reply's `errorKind`. `too_large`: the
@@ -233,7 +201,6 @@ pub(crate) fn encode_reply(reply: &impl Serialize) -> String {
 /// Fixed facts of one service instance.
 #[derive(Debug, Clone)]
 pub struct Config {
-    pub flavor: Flavor,
     /// The only Luna caller allowed to change anything.
     pub app_id: String,
     /// The worker binary.
@@ -242,7 +209,9 @@ pub struct Config {
 }
 
 pub struct Service<L: Launcher, S: PreferencesStore, I: Installer> {
-    config: Config,
+    app_id: String,
+    program: PathBuf,
+    flavor: Flavor,
     machine: Machine,
     launcher: L,
     store: S,
@@ -250,7 +219,8 @@ pub struct Service<L: Launcher, S: PreferencesStore, I: Installer> {
     worker: Option<L::Worker>,
     /// Waiting for the current worker failed (and was logged).
     wait_failed: bool,
-    renew: Renewals,
+    /// Next call for each subscription still waiting for a live reply.
+    renewals: BTreeMap<Watch, Instant>,
     video_context: Option<Value>,
     /// `tv.json` as last read or saved; the default while it is unreadable,
     /// so the next save replaces it.
@@ -265,7 +235,10 @@ impl<L: Launcher, S: PreferencesStore, I: Installer> Service<L, S, I> {
     /// `unreadable`), the defaults used, and the file left as it is until
     /// the app saves preferences.
     pub fn new(config: Config, launcher: L, mut store: S, installer: I, now: Instant) -> Self {
-        let flavor = config.flavor;
+        let flavor = match config.spec {
+            Spec::Full { .. } => Flavor::Full,
+            Spec::Slim => Flavor::Slim,
+        };
         let loaded = store
             .load()
             .map_err(|error| chain(&error))
@@ -290,24 +263,26 @@ impl<L: Launcher, S: PreferencesStore, I: Installer> Service<L, S, I> {
         // A restart within one boot (an update, a crash) resumes the intent.
         let resumed = store.resume();
         let mut machine = match resumed {
-            Some(intent) => Machine::resumed(config.spec.clone(), preferences, intent),
-            None => Machine::new(config.spec.clone(), preferences),
+            Some(intent) => Machine::resumed(config.spec, preferences, intent),
+            None => Machine::new(config.spec, preferences),
         };
         if let Some(why) = unreadable {
             machine = machine.with_unreadable_preferences(why);
         }
         Self {
-            config,
+            app_id: config.app_id,
+            program: config.program,
+            flavor,
             machine,
             launcher,
             store,
             installer,
             worker: None,
             wait_failed: false,
-            renew: Renewals {
-                power: Some(now + RESUBSCRIBE),
-                video: Some(now + RESUBSCRIBE),
-            },
+            renewals: BTreeMap::from([
+                (Watch::Power, now + RESUBSCRIBE),
+                (Watch::Video, now + RESUBSCRIBE),
+            ]),
             video_context: None,
             file,
             remembered: resumed,
@@ -359,11 +334,11 @@ impl<L: Launcher, S: PreferencesStore, I: Installer> Service<L, S, I> {
                 format!("unknown method `{method}`"),
             ));
         };
-        if method != Method::GetState && sender != self.config.app_id {
+        if method != Method::GetState && sender != self.app_id {
             // Checked before the payload is even parsed.
             return Err(ErrorReply::new(
                 ErrorKind::Forbidden,
-                format!("only {} may change Prysm", self.config.app_id),
+                format!("only {} may change Prysm", self.app_id),
             ));
         }
         if self.uninstall_requested {
@@ -389,58 +364,52 @@ impl<L: Launcher, S: PreferencesStore, I: Installer> Service<L, S, I> {
             Method::GetState => {
                 let request: GetStateRequest =
                     serde_json::from_value(payload).map_err(parse_error)?;
-                Ok(Reply {
-                    payload: self.state_json(Some(request.subscribe)),
-                    subscribe: request.subscribe,
-                })
+                return Ok(self.state_reply(Some(request.subscribe)));
             }
             Method::SetPreferences => {
                 let preferences: Preferences =
                     serde_json::from_value(payload).map_err(parse_error)?;
-                let flavor = self.config.flavor;
                 preferences
-                    .validate(flavor)
+                    .validate(self.flavor)
                     .map_err(|why| ErrorReply::new(ErrorKind::InvalidPreferences, why))?;
                 // Only the package's own fields change; the rest of the
                 // file is written back as read.
                 let mut file = self.file.clone();
-                file.replace(&preferences, flavor);
+                file.replace(&preferences, self.flavor);
                 self.store
                     .save(&file)
                     .map_err(|error| ErrorReply::new(ErrorKind::SaveFailed, chain(&error)))?;
                 self.file = file;
                 self.input(bus, Input::Preferences(preferences), now);
-                Ok(self.state_reply())
             }
             Method::SetTarget => {
                 self.only_for(Flavor::Full, name)?;
                 let request: SetTargetRequest =
                     serde_json::from_value(payload).map_err(parse_error)?;
                 self.input(bus, request.target.input(), now);
-                Ok(self.state_reply())
             }
             Method::SetEnabled => {
                 self.only_for(Flavor::Slim, name)?;
                 let request: SetEnabledRequest =
                     serde_json::from_value(payload).map_err(parse_error)?;
                 self.input(bus, Input::Enabled(request.enabled), now);
-                Ok(self.state_reply())
             }
             Method::Uninstall => {
                 let UninstallRequest {} = serde_json::from_value(payload).map_err(parse_error)?;
                 self.uninstall_requested = true;
                 self.input(bus, Input::Shutdown, now);
-                Ok(Reply {
+                return Ok(Reply {
                     payload: encode_reply(&DoneReply::default()),
                     subscribe: false,
-                })
+                });
             }
         }
+        Ok(self.state_reply(None))
     }
 
     /// Refuse `method`, the other package's, before its request is decoded.
     fn only_for(&self, flavor: Flavor, method: &str) -> Result<(), ErrorReply> {
-        if self.config.flavor == flavor {
+        if self.flavor == flavor {
             return Ok(());
         }
         Err(ErrorReply::new(
@@ -449,12 +418,20 @@ impl<L: Launcher, S: PreferencesStore, I: Installer> Service<L, S, I> {
         ))
     }
 
+    fn observed(&mut self, watch: Watch, live: bool, now: Instant) {
+        if live {
+            self.renewals.remove(&watch);
+        } else {
+            self.renewals.entry(watch).or_insert(now + RESUBSCRIBE);
+        }
+    }
+
     /// A `tvpower` subscription reply.
     pub fn power(&mut self, bus: &mut impl Bus, payload: &str, now: Instant) {
         let reading = serde_json::from_str(payload)
             .ok()
             .and_then(|value: Value| observe::power(&value));
-        self.renew.observed(Watch::Power, reading.is_some(), now);
+        self.observed(Watch::Power, reading.is_some(), now);
         self.input(bus, Input::Power(reading.unwrap_or(Power::Unknown)), now);
     }
 
@@ -462,7 +439,7 @@ impl<L: Launcher, S: PreferencesStore, I: Installer> Service<L, S, I> {
     pub fn video(&mut self, bus: &mut impl Bus, payload: &str, now: Instant) {
         let value = serde_json::from_str(payload).unwrap_or(Value::Null);
         let reading = observe::video(&value);
-        self.renew.observed(Watch::Video, reading.live, now);
+        self.observed(Watch::Video, reading.live, now);
         if let Some(context) = reading.context {
             let changed = self
                 .video_context
@@ -500,10 +477,9 @@ impl<L: Launcher, S: PreferencesStore, I: Installer> Service<L, S, I> {
         if self.held().is_none() {
             self.input(bus, Input::Tick, now);
         }
-        for watch in [Watch::Power, Watch::Video] {
-            let slot = self.renew.of(watch);
-            if slot.is_some_and(|at| now >= at) {
-                *slot = Some(now + RESUBSCRIBE);
+        for (&watch, due) in &mut self.renewals {
+            if now >= *due {
+                *due = now + RESUBSCRIBE;
                 debug!(?watch, "renewing a subscription that is not live");
                 bus.resubscribe(watch);
             }
@@ -524,14 +500,11 @@ impl<L: Launcher, S: PreferencesStore, I: Installer> Service<L, S, I> {
     /// worker's last lines instead, and a subscription renewal.
     #[must_use]
     pub fn next_due(&self) -> Option<Instant> {
-        [
-            self.held().or_else(|| self.machine.next_due()),
-            self.renew.power,
-            self.renew.video,
-        ]
-        .into_iter()
-        .flatten()
-        .min()
+        self.renewals
+            .values()
+            .copied()
+            .chain(self.held().or_else(|| self.machine.next_due()))
+            .min()
     }
 
     /// Until when a reaped worker's exit is held back for its last lines
@@ -594,7 +567,7 @@ impl<L: Launcher, S: PreferencesStore, I: Installer> Service<L, S, I> {
             match effect {
                 Effect::Spawn(arguments) => {
                     debug_assert!(self.worker.is_none(), "spawn before reap");
-                    match self.launcher.spawn(&self.config.program, &arguments) {
+                    match self.launcher.spawn(&self.program, &arguments) {
                         Ok(worker) => {
                             self.worker = Some(worker);
                             self.wait_failed = false;
@@ -639,10 +612,10 @@ impl<L: Launcher, S: PreferencesStore, I: Installer> Service<L, S, I> {
         }
     }
 
-    fn state_reply(&self) -> Reply {
+    fn state_reply(&self, subscribed: Option<bool>) -> Reply {
         Reply {
-            payload: self.state_json(None),
-            subscribe: false,
+            payload: self.state_json(subscribed),
+            subscribe: subscribed == Some(true),
         }
     }
 

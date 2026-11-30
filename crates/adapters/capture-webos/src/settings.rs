@@ -1,4 +1,4 @@
-use prysm_ports::{Mode, Modes, Span, ValidationError};
+use prysm_ports::{Mode, Span, ValidationError, check_offered_modes};
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 
@@ -58,7 +58,7 @@ impl WebosSettings {
     /// # Errors
     /// The first invalid field, relative to the `capture` section.
     pub fn validate(&self) -> Result<(), ValidationError> {
-        Modes::from(MODE).check(self.width, self.height, self.fps)
+        check_offered_modes(&[MODE], self.width, self.height, self.fps)
     }
 
     /// Dimensions requested for the TV graphics plane while video is unavailable.

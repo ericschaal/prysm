@@ -14,26 +14,24 @@ pub(crate) struct Colors;
 
 impl Events for Colors {
     type Sample = EdgeColors;
-    type Key = LedColors;
+    type Key = ColorsEvent;
 
-    fn key(&self, colors: &EdgeColors) -> LedColors {
-        summary(colors)
+    fn key(&self, colors: &EdgeColors) -> ColorsEvent {
+        ColorsEvent::Colors(summary(colors))
     }
 
     fn idle(&self) -> Bytes {
         sse(&ColorsEvent::Idle)
     }
 
-    async fn encode(&self, _: EdgeColors, colors: &LedColors) -> Bytes {
-        sse(&ColorsEvent::Colors(colors.clone()))
+    async fn encode(&self, _: EdgeColors, event: &ColorsEvent) -> Bytes {
+        sse(event)
     }
 }
 
 fn sse(event: &ColorsEvent) -> Bytes {
-    match serde_json::to_string(event) {
-        Ok(json) => Bytes::from(format!("data: {json}\n\n")),
-        Err(_) => Bytes::from_static(b"data: {\"type\":\"idle\"}\n\n"),
-    }
+    crate::response::event_data(event)
+        .unwrap_or_else(|_| Bytes::from_static(b"data: {\"type\":\"idle\"}\n\n"))
 }
 
 /// [`COLOR_SEGMENTS`] colors per edge, in display space.

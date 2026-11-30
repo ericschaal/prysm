@@ -861,7 +861,7 @@ test('with the lights off the path marks a failure only where it is', () => {
   });
   for (const section of ['capture', 'output'])
     assert.deepEqual(
-      sectionStatus(section, refused, 'WLED at 192.0.2.1', true),
+      sectionStatus(section, refused, { identity: 'WLED at 192.0.2.1' }, true),
       {
         tone: 'idle',
         title: 'No picture',
@@ -909,7 +909,7 @@ test('with the lights off a section page says the failure it names, else not in 
       ['capture', video],
       ['output', lights],
     ]) {
-      const status = sectionStatus(section, live, identity, false);
+      const status = sectionStatus(section, live, { identity }, false);
       if (typeof expected === 'string')
         assert.deepEqual(
           [status.tone, status.title],
@@ -980,7 +980,7 @@ test('settings Prysm can’t use are said as such, whatever the target', () => {
       ['capture', video],
       ['output', lights],
     ]) {
-      const status = sectionStatus(section, live, identity, false);
+      const status = sectionStatus(section, live, { identity }, false);
       assert.deepEqual(
         [status.tone, status.title, status.detail, status.details],
         expected,
@@ -1040,24 +1040,24 @@ test('lights that don’t answer Off or their effects are said on the lights pag
     const live = liveOf(target, { state: 'unanswered' });
     assert.deepEqual(live.path, { kind: 'off' }, target);
     assert.deepEqual(
-      sectionStatus('output', live, identity, false),
+      sectionStatus('output', live, { identity }, false),
       unreachableStatus,
       target,
     );
     assert.equal(
-      sectionStatus('capture', live, identity, false).title,
+      sectionStatus('capture', live, { identity }, false).title,
       'Not in use',
       target,
     );
     const beside = liveOf(target, { state: 'unanswered', failure: unusable });
     assert.deepEqual(beside.path, { kind: 'failed', at: 'capture' }, target);
     assert.deepEqual(
-      sectionStatus('output', beside, identity, false),
+      sectionStatus('output', beside, { identity }, false),
       unreachableStatus,
       target,
     );
     assert.deepEqual(
-      sectionStatus('capture', beside, identity, false),
+      sectionStatus('capture', beside, { identity }, false),
       {
         tone: 'problem',
         title: 'Can’t use these settings',

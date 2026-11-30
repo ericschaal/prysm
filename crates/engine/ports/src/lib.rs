@@ -45,7 +45,7 @@ pub use handoff::{
 pub use hangup::{CallError, Hangup, Registration, Stopping};
 #[cfg(feature = "schema")]
 pub use modes::SpanFields as SpanSchema;
-pub use modes::{Mode, Modes, Span};
+pub use modes::{Mode, Modes, Span, check_offered_modes, sorted_unique_modes};
 pub use owner::{OwnerThread, Wakeup, Worker};
 pub use recovery::{Escalation, Fix};
 pub use registry::{

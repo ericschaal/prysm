@@ -7,7 +7,6 @@ use prysm_webos_service::launcher::ProcessLauncher;
 use prysm_webos_service::machine::Spec;
 use prysm_webos_service::preferences::MemoryStore;
 use prysm_webos_service::service::{Bus, Config, Service, Watch};
-use prysm_webos_service::state::Flavor;
 use serde_json::Value;
 use std::io::{ErrorKind, Read};
 use std::os::unix::fs::PermissionsExt;
@@ -110,7 +109,6 @@ fn until(
 fn supervises_a_real_child_process() {
     let dir = tempfile::tempdir().unwrap();
     let config = Config {
-        flavor: Flavor::Full,
         app_id: APP_ID.into(),
         program: worker(dir.path()),
         spec: Spec::Full {

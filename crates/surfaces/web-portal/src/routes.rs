@@ -423,7 +423,7 @@ impl Events {
             changed = self.snapshot.changed() => {
                 changed.ok()?;
                 let state = State::from(&*self.snapshot.borrow_and_update());
-                Bytes::from(format!("data: {}\n\n", serde_json::to_string(&state).ok()?))
+                response::event_data(&state).ok()?
             }
             _ = self.keepalive.tick() => KEEPALIVE_COMMENT,
         };
