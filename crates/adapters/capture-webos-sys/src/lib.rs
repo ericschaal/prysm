@@ -1,8 +1,8 @@
 //! LG webOS VTCapture FFI (the Luna permission check lives in
 //! `prysm-webos-luna-sys`), ported from hyperion-webos (see `LICENSE.hyperion`;
 //! layouts from tv-native-apis, see `LICENSE.tv-native-apis`), and the HAL GAL
-//! graphics-plane (TV UI) capture, whose surface layout matches
-//! hyperion-webos's `halgal.h` (`LICENSE.hyperion`).
+//! graphics-plane (TV UI) capture, whose surface layout is generated from the
+//! `halgal.h` hyperion-webos builds against (also from tv-native-apis).
 //!
 //! The two safe types each own one native capture tap: [`VtCapture`] (video,
 //! optionally blended with menus) and [`UiCapture`] (the UI plane alone, for

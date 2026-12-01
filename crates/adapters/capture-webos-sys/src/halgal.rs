@@ -1,83 +1,49 @@
 //! TV UI (graphics plane) capture through LG's HAL GAL (`libhalgal`).
 //!
-//! The surface layout and the call sequence (init, create surface, capture
-//! into it, read it through a `/dev/gfx` mapping, destroy) match the public
-//! `halgal.h` used by hyperion-webos (MIT, see `LICENSE.hyperion`). This is
-//! independent code that declares the same ABI.
+//! The surface and entry point types are generated from `native/halgal.h`,
+//! the header hyperion-webos builds against (from tv-native-apis, see
+//! `LICENSE.tv-native-apis`); the call sequence (init, create surface, capture
+//! into it, read it through a `/dev/gfx` mapping, destroy) follows
+//! hyperion-webos (MIT, see `LICENSE.hyperion`).
 //!
 //! `HAL_GAL_Init` binds an EGL context to the calling thread, so open,
 //! capture and release must all run on one thread; [`UiCapture`] is not
 //! `Send`. The library is loaded once and never unloaded: unloading it leaks
 //! file descriptors.
+use crate::ffi::{
+    Entry, HalCaptureFrameBuffer, HalCreateSurface, HalDestroySurface, HalInit, Surface,
+};
 use crate::vtcapture::{Error, Plane};
 use crate::{Operation, operation::status};
-use std::ffi::c_int;
 use std::fs::File;
 use std::marker::PhantomData;
 use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::ptr::NonNull;
 
-/// One HAL GAL surface (`HAL_GAL_SURFACE`).
-#[repr(C)]
-pub(crate) struct Surface {
-    /// Offset of the pixels in `/dev/gfx`.
-    pub offset: u32,
-    pub physical: *mut u32,
-    pub pitch: u16,
-    pub bpp: u16,
-    pub width: u16,
-    pub height: u16,
-    pub pixel_format: u16,
-    pub palette: [u32; 257],
-    /// The mapped length in bytes (0: `pitch * height`).
-    pub property: u32,
-    pub vendor: u32,
-}
-
-// The TV's 32-bit ABI for halgal.h's declaration: HAL writes `palette`,
-// `property` and `vendor` behind `pixel_format`, so their offsets are pinned
-// as well as the size. (A 2-byte `pixel_format` and a 4-byte enum give the
-// same offsets.)
+// The TV's 32-bit ABI for the header's declaration: HAL writes `paletteInfo`,
+// `property` and `vendorData` behind `pixelFormat`, so their offsets are
+// pinned as well as the size. The header is reverse-engineered, so these
+// guard the generated type against a changed vendored copy; the ABI test in
+// `ffi` checks the same fields against the C++ compiler on every target.
 #[cfg(target_pointer_width = "32")]
 const _: () = {
     use std::mem::{offset_of, size_of};
     assert!(size_of::<Surface>() == 1056);
-    assert!(offset_of!(Surface, physical) == 4);
+    assert!(offset_of!(Surface, physicalAddress) == 4);
     assert!(offset_of!(Surface, pitch) == 8);
     assert!(offset_of!(Surface, height) == 14);
-    assert!(offset_of!(Surface, pixel_format) == 16);
-    assert!(offset_of!(Surface, palette) == 20);
+    assert!(offset_of!(Surface, pixelFormat) == 16);
+    assert!(offset_of!(Surface, paletteInfo) == 20);
     assert!(offset_of!(Surface, property) == 1048);
-    assert!(offset_of!(Surface, vendor) == 1052);
+    assert!(offset_of!(Surface, vendorData) == 1052);
 };
 
-impl Surface {
-    fn empty() -> Self {
-        Self {
-            offset: 0,
-            physical: std::ptr::null_mut(),
-            pitch: 0,
-            bpp: 0,
-            width: 0,
-            height: 0,
-            pixel_format: 0,
-            palette: [0; 257],
-            property: 0,
-            vendor: 0,
-        }
-    }
-}
-
-pub(crate) type HalInit = unsafe extern "C" fn() -> c_int;
-pub(crate) type HalCreate = unsafe extern "C" fn(u32, u32, u32, *mut Surface) -> c_int;
-pub(crate) type HalSurfaceCall = unsafe extern "C" fn(*mut Surface) -> c_int;
-
 native_api!(HalApi, ["libhalgal.so.1", "libhalgal.so"], {
-    init: HalInit = Operation::HalInit.as_str(),
-    create: HalCreate = Operation::HalCreateSurface.as_str(),
-    destroy: HalSurfaceCall = Operation::HalDestroySurface.as_str(),
-    capture: HalSurfaceCall = Operation::HalCaptureFrameBuffer.as_str(),
+    init: Entry<HalInit> = Operation::HalInit.as_str(),
+    create: Entry<HalCreateSurface> = Operation::HalCreateSurface.as_str(),
+    destroy: Entry<HalDestroySurface> = Operation::HalDestroySurface.as_str(),
+    capture: Entry<HalCaptureFrameBuffer> = Operation::HalCaptureFrameBuffer.as_str(),
 });
 
 /// The graphics plane as captured: premultiplied BGRA rows, `pitch` bytes
@@ -168,7 +134,7 @@ impl UiCapture {
     ) -> Result<Self, Error> {
         // SAFETY: a typed symbol without arguments.
         status(unsafe { (api.init)() }, Operation::HalInit)?;
-        let mut surface = Box::new(Surface::empty());
+        let mut surface = Box::new(Surface::default());
         // SAFETY: the surface is a live, exclusively owned out parameter.
         let code =
             unsafe { (api.create)(u32::from(width), u32::from(height), 0, &raw mut *surface) };
@@ -346,12 +312,14 @@ pub fn fuzz_surface_check(data: &[u8]) {
     };
     let field = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
     let (width, height) = (field(0), field(2));
-    let mut surface = Surface::empty();
-    surface.pitch = field(4);
-    surface.bpp = field(6);
-    surface.width = field(8);
-    surface.height = field(10);
-    surface.property = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]);
+    let surface = Surface {
+        pitch: field(4),
+        bpp: field(6),
+        width: field(8),
+        height: field(10),
+        property: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]),
+        ..Surface::default()
+    };
     let s = &surface;
     let (pitch, rows, row) = (u64::from(s.pitch), u64::from(height), u64::from(width) * 4);
     let length = match s.property {
@@ -379,6 +347,7 @@ pub fn fuzz_surface_check(data: &[u8]) {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use std::ffi::c_int;
     use std::io::Write;
     use std::thread::ThreadId;
 

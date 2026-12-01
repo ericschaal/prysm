@@ -119,7 +119,7 @@ python3 -m unittest discover -s packaging/webos/tests   # in cargo xtask check s
 python3 packaging/webos/ipk.py verify dist/prysm-tv-full.ipk
 ```
 
-The binding check reads the Luna and GLib headers from the webOS SDK. It also checks the VTCapture bindings (the exception bridge, the vendor function types and the test-only ABI probes) against the checked-in C++ sources and vendor header.
+The binding check reads the Luna and GLib headers from the webOS SDK. It also checks the VTCapture bindings (the exception bridge, the vendor function types and the test-only ABI probes) and the HAL GAL surface and function types against the checked-in C++ sources and vendor headers.
 
 ```sh
 WEBOS_SDK=/path/to/sdk cargo xtask codegen --check --luna

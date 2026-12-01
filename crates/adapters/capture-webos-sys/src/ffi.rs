@@ -1,9 +1,23 @@
-//! Layouts from tv-native-apis (see LICENSE.tv-native-apis).
+//! Layouts from tv-native-apis (see LICENSE.tv-native-apis), generated from
+//! `native/vtCaptureApi_c.h` and `native/halgal.h`.
 
 #[allow(non_camel_case_types, clippy::undocumented_unsafe_blocks)]
 mod native {
     include!("generated/vtcapture.rs");
 }
+
+#[allow(
+    non_camel_case_types,
+    non_snake_case,
+    clippy::undocumented_unsafe_blocks
+)]
+mod hal {
+    include!("generated/halgal.rs");
+}
+
+pub(super) use hal::{
+    HAL_GAL_SURFACE as Surface, HalCaptureFrameBuffer, HalCreateSurface, HalDestroySurface, HalInit,
+};
 
 #[cfg(test)]
 pub(super) use native::VT_REGION as Region;
@@ -53,9 +67,17 @@ mod tests {
             offset_of!(PlaneInfo, activeregion),
             size_of::<BufferInfo>(),
             offset_of!(BufferInfo, size0),
+            size_of::<Surface>(),
+            offset_of!(Surface, physicalAddress),
+            offset_of!(Surface, pitch),
+            offset_of!(Surface, height),
+            offset_of!(Surface, pixelFormat),
+            offset_of!(Surface, paletteInfo),
+            offset_of!(Surface, property),
+            offset_of!(Surface, vendorData),
         ];
-        let mut actual = [0; 6];
-        // SAFETY: C++ writes exactly 6 size_t entries into this array.
+        let mut actual = [0; 14];
+        // SAFETY: C++ writes exactly 14 size_t entries into this array.
         unsafe {
             prysm_abi_layout(actual.as_mut_ptr());
         }
