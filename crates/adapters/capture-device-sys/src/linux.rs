@@ -288,13 +288,16 @@ pub(crate) fn watch_device(path: &str, stop: &prysm_ports::Hangup) -> std::io::R
         return Ok(false);
     };
     let device = Path::new(path);
-    loop {
-        // A configured by-id directory can itself disappear with its last camera.
-        let directory = device
+    // A configured by-id directory can itself disappear with its last camera.
+    let nearest_directory = || {
+        device
             .ancestors()
             .skip(1)
             .find(|path| path.is_dir())
-            .unwrap_or(Path::new("."));
+            .unwrap_or(Path::new("."))
+    };
+    loop {
+        let directory = nearest_directory();
         let events = init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
         match add_watch(
             &events,
@@ -307,6 +310,11 @@ pub(crate) fn watch_device(path: &str, stop: &prysm_ports::Hangup) -> std::io::R
             Ok(_) => {}
             Err(rustix::io::Errno::NOENT) if !stop.is_cut() => continue,
             Err(error) => return Err(error.into()),
+        }
+        // A directory created below `directory` before the watch began sent
+        // no event: watch the nearer one instead.
+        if nearest_directory() != directory {
+            continue;
         }
         if !matches!(check_device(path), Err(CaptureError::DeviceNotFound { .. })) {
             return Ok(!stop.is_cut());

@@ -110,7 +110,13 @@ only those, in the same order:
 ```sh
 cargo xtask check rust            # no Node.js needed
 cargo xtask check frontend scripts
+cargo xtask check --with-docker  # also the rust group for Linux, in Docker
 ```
+
+The Rust checks build the code for the platform they run on, and a note names
+the platform that was not checked; CI checks both. From macOS,
+`--with-docker` also runs them for Linux in the Docker build image (Docker
+must be running).
 
 Only the `frontend` group installs the npm packages and needs Node.js;
 `scripts` needs `uv` (`cargo xtask doctor` checks both). Not included: shellcheck and
