@@ -32,11 +32,8 @@ they are never published), so `Cargo.toml` and `Cargo.lock` never change for a
 release. The OpenAPI documents' `info.version` is their API's own version
 (the HTTP documents' `1`, Luna's `5`), and the exported `State` fixtures
 carry a fixed `version`, so generated contracts never change for a release.
-[scripts/check-release.py](../../scripts/check-release.py) checks this: VERSION
-is a semantic version without build metadata (an image tag cannot hold
-`+`), the crates are `0.0.0`, no Rust source uses
-`CARGO_PKG_VERSION`, and the TrueNAS pin equals VERSION; given a tag, also that
-the tag is `v` plus VERSION and the manifest has it. Its tests run in CI.
+[scripts/check-release.py](../../scripts/check-release.py) checks this in
+CI; VERSION carries no build metadata because an image tag cannot hold `+`.
 
 `.release-please-manifest.json` is Release Please's record of the last
 release. Between releases, VERSION and the manifest both hold the last
@@ -152,19 +149,12 @@ contract (timings, colours produced).
      and `manifest.json` as one artifact
      ([packaging](packaging.md#artifacts-in-dist));
    - `publish`: [publish.sh](../../packaging/release/publish.sh) checks every
-     file against its manifest with `cargo xtask release-artifacts` (the
-     release's version and commit, a clean tree, the SHA-256, a plain file
-     name in one artifact only and not yet in the release directory;
-     [release.rs](../../crates/tools/xtask/src/release.rs)),
-     built from the workflow's own checkout of the tools, pushes
-     `ghcr.io/<owner>/prysm-headless:<version>-amd64` and `-arm64` (staging
-     tags for the index, not promised) and the multi-arch `:<version>`,
-     checks that each image is from the tag's commit,
-     attaches the packages under the names users download,
-     `prysm-headless_<version>_{amd64,arm64}.deb`,
-     `io.github.ericschaal.prysm-full_<x.y.z>_all.ipk` and `io.github.ericschaal.prysm-slim_<x.y.z>_all.ipk`,
-     with `docker-image.txt` (the index digest) and `SHA256SUMS`, and
-     publishes the release.
+     file against its manifest with `cargo xtask release-artifacts`
+     ([release.rs](../../crates/tools/xtask/src/release.rs)), pushes the
+     images (the `-amd64` and `-arm64` staging tags are not promised),
+     checks that each image is from the tag's commit, attaches the packages
+     under the names users download with `docker-image.txt` (the index
+     digest) and `SHA256SUMS`, and publishes the release.
 
 A version with a suffix (`-rc.1`) is published as a pre-release, with its
 exact image tag only. A stable release moves the image tag `:X` of its major

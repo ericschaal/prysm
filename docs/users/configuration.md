@@ -283,10 +283,8 @@ the portal. The first save keeps the old file beside the new one as
 Save shows the file path and leaves the original in place. Fix its permissions
 or move it to a safe location, then save again.
 
-**Upgrading from 1.0.0-rc.1 or 0.2.0:** see [Upgrade to 1.0.0](upgrading.md).
-A 1.0.0-rc.1 file has no format number, so Prysm starts without settings
-until you add `"format": 1,` after the file's first `{`. 1.0 does not read
-a 0.2.0 file at all: set Prysm up again.
+**Upgrading from 1.0.0-rc.1 or 0.2.0:** see [Upgrade to 1.0.0](upgrading.md)
+before you edit the file.
 
 To check a file without starting the lights (the Debian package's file is
 readable only by root):
