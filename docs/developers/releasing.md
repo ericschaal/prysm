@@ -115,26 +115,16 @@ contract (timings, colours produced).
 
 ## Cut a release
 
-1. Merge work to `main` with [Conventional Commit](guidelines.md#commits-and-pull-requests)
-   titles. [release-please.yml](../../.github/workflows/release-please.yml)
-   keeps a release pull request open with the next version and the changelog:
-   `fix:` bumps the patch, `feat:` the minor, a breaking change (`!`) the major.
-   **To choose the version yourself**, put this block in the description of a
-   pull request before you squash-merge it (the description becomes the
-   commit body, and Release Please reads the block instead of it):
+1. Merge work to `main` with [Conventional Commits](guidelines.md#commits-and-pull-requests).
+   [release-please.yml](../../.github/workflows/release-please.yml) keeps a
+   release pull request open with the next version and the changelog: `fix:`
+   bumps the patch, `feat:` the minor, a breaking change (`!`) the major.
+   **To choose the version yourself**, merge a commit with a `Release-As`
+   footer:
 
-   ```text
-   BEGIN_COMMIT_OVERRIDE
-   docs: what the pull request does
-
-   Release-As: 1.2.3
-   END_COMMIT_OVERRIDE
+   ```sh
+   git commit --allow-empty -m "chore: release 1.2.3" -m "Release-As: 1.2.3"
    ```
-
-   A bare `Release-As:` line in a description is not reliable: after a
-   `BREAKING CHANGE:` note it is read as part of that note and ignored. The
-   block also works afterwards: add it to the merged pull request's
-   description and run the workflow again.
 
    **Release candidates.** A version with a suffix (`1.0.0-rc.1`) is published
    as a pre-release. [release-please-config.json](../../release-please-config.json)

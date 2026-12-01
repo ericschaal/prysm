@@ -243,7 +243,8 @@ jobs:
           [ "${major:-0}" -ge 9 ]
       - &check
         name: Formatting, clippy, tests and doctests
-        run: cargo xtask check rust
+        # Each runner checks its own platform; the other one has its own job.
+        run: cargo xtask check rust --host-only
       # The `e2e` job runs the portal against these. Built by name: the test
       # run above leaves examples only under hashed file names.
       - name: Build the e2e binaries

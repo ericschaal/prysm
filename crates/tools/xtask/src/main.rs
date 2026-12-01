@@ -7,6 +7,7 @@
 mod check;
 mod codegen;
 mod dist;
+mod docker;
 mod doctor;
 mod manifest;
 mod npm;
@@ -47,6 +48,10 @@ enum Command {
         /// Run every step and report all failures at the end.
         #[arg(long)]
         keep_going: bool,
+        /// Check only this machine's platform: on macOS, skip the Linux Rust
+        /// checks in Docker; on Linux, skip the note about macOS-only code.
+        #[arg(long)]
+        host_only: bool,
     },
     /// Build artifacts into dist/ and record them in dist/manifest.json.
     Dist {
@@ -79,7 +84,11 @@ fn main() -> anyhow::Result<ExitCode> {
             };
             codegen::run(mode, luna)?;
         }
-        Command::Check { groups, keep_going } => check::run(&groups, keep_going)?,
+        Command::Check {
+            groups,
+            keep_going,
+            host_only,
+        } => check::run(&groups, keep_going, host_only)?,
         Command::Dist { targets } => dist::run(&targets)?,
         Command::Doctor => return Ok(doctor::run()),
         Command::ReleaseArtifacts {

@@ -1,5 +1,6 @@
 //! `cargo xtask check`: what CI checks, in one ordered run. CI's `quality`,
 //! `frontend` and two `rust` jobs each run one [`Group`] of it.
+use crate::docker;
 use crate::npm::{self, Script};
 use crate::process;
 use anyhow::{Result, bail};
@@ -160,28 +161,49 @@ fn steps(groups: &[Group]) -> impl Iterator<Item = Step> {
 /// It stops at the first failure unless `keep_going`, which runs every step
 /// and reports all failures at the end. The npm packages are installed only
 /// for frontend steps, so the other groups need no Node.js.
-pub fn run(groups: &[Group], keep_going: bool) -> Result<()> {
+///
+/// The Rust checks cover the host's platform only. Unless `host_only`, macOS
+/// also runs them for Linux in Docker, and Linux says that the macOS-only
+/// code was not checked (CI's `rust (macos-26)` job checks it).
+pub fn run(groups: &[Group], keep_going: bool, host_only: bool) -> Result<()> {
     if steps(groups).any(|step| step.group() == Group::Frontend) {
         npm::install_if_stale()?;
     }
+    let rust = steps(groups).any(|step| step.group() == Group::Rust);
+    let linux_in_docker = rust && !host_only && cfg!(target_os = "macos");
+    let mut checks: Vec<(&str, Result<Command>)> = steps(groups)
+        .map(|step| (step.name(), Ok(step.command())))
+        .collect();
+    if linux_in_docker {
+        checks.push((
+            "Linux Rust checks in Docker",
+            docker::linux_checks(keep_going),
+        ));
+    }
     let started = Instant::now();
-    let total = steps(groups).count();
+    let total = checks.len();
     let mut failed = Vec::new();
-    for step in steps(groups) {
-        eprintln!("==> {}", step.name());
+    for (name, command) in checks {
+        eprintln!("==> {name}");
         let step_started = Instant::now();
-        let result = process::run(step.command());
+        let result = command.and_then(process::run);
         let took = process::duration(step_started.elapsed());
         match result {
-            Ok(()) => eprintln!("ok: {} ({took})", step.name()),
+            Ok(()) => eprintln!("ok: {name} ({took})"),
             Err(error) => {
-                eprintln!("FAILED: {} ({took}): {error:#}", step.name());
-                failed.push(step.name());
+                eprintln!("FAILED: {name} ({took}): {error:#}");
+                failed.push(name);
                 if !keep_going {
                     break;
                 }
             }
         }
+    }
+    if rust && !host_only && cfg!(target_os = "linux") {
+        eprintln!(
+            "note: macOS-only code (cfg(target_os = \"macos\")) was not checked; \
+             CI's rust (macos-26) job checks it"
+        );
     }
     let took = process::duration(started.elapsed());
     if failed.is_empty() {
