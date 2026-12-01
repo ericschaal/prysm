@@ -63,10 +63,18 @@ mod tests {
     fn the_reason_matches_the_field() {
         let too_wide = validate_capture_size(3841, 0, 30).unwrap_err();
         assert_eq!(too_wide.field, "width");
-        assert!(too_wide.reason.contains("3840 × 2160"), "{}", too_wide.reason);
+        assert!(
+            too_wide.reason.contains("3840 × 2160"),
+            "{}",
+            too_wide.reason
+        );
         let zero_wide = validate_capture_size(0, 2161, 30).unwrap_err();
         assert_eq!(zero_wide.field, "width");
-        assert!(zero_wide.reason.contains("must be positive"), "{}", zero_wide.reason);
+        assert!(
+            zero_wide.reason.contains("must be positive"),
+            "{}",
+            zero_wide.reason
+        );
     }
 
     #[test]
