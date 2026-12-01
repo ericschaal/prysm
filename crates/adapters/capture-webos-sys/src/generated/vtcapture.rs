@@ -62,9 +62,62 @@ impl Default for _LibVtCaptureBufferInfo {
         }
     }
 }
+pub type VtCreate = ::std::option::Option<unsafe extern "C" fn() -> *mut VT_DRIVER_T>;
+pub type VtInit = ::std::option::Option<
+    unsafe extern "C" fn(
+        arg1: *mut VT_DRIVER_T,
+        arg2: *const ::std::os::raw::c_char,
+        arg3: *mut ::std::os::raw::c_char,
+    ) -> ::std::os::raw::c_int,
+>;
+pub type VtPreprocess = ::std::option::Option<
+    unsafe extern "C" fn(
+        arg1: *mut VT_DRIVER_T,
+        arg2: *mut ::std::os::raw::c_char,
+        arg3: *mut _LibVtCaptureProperties,
+    ) -> ::std::os::raw::c_int,
+>;
+pub type VtPlaneInfo = ::std::option::Option<
+    unsafe extern "C" fn(
+        arg1: *mut VT_DRIVER_T,
+        arg2: *mut ::std::os::raw::c_char,
+        arg3: *mut _LibVtCapturePlaneInfo,
+    ) -> ::std::os::raw::c_int,
+>;
+pub type VtProcess = ::std::option::Option<
+    unsafe extern "C" fn(
+        arg1: *mut VT_DRIVER_T,
+        arg2: *mut ::std::os::raw::c_char,
+    ) -> ::std::os::raw::c_int,
+>;
+pub type VtCurrentCaptureBuffInfo = ::std::option::Option<
+    unsafe extern "C" fn(
+        arg1: *mut VT_DRIVER_T,
+        arg2: *mut _LibVtCaptureBufferInfo,
+    ) -> ::std::os::raw::c_int,
+>;
+pub type VtStop = ::std::option::Option<
+    unsafe extern "C" fn(
+        arg1: *mut VT_DRIVER_T,
+        arg2: *mut ::std::os::raw::c_char,
+    ) -> ::std::os::raw::c_int,
+>;
+pub type VtPostprocess = ::std::option::Option<
+    unsafe extern "C" fn(
+        arg1: *mut VT_DRIVER_T,
+        arg2: *mut ::std::os::raw::c_char,
+    ) -> ::std::os::raw::c_int,
+>;
+pub type VtFinalize = ::std::option::Option<
+    unsafe extern "C" fn(
+        arg1: *mut VT_DRIVER_T,
+        arg2: *mut ::std::os::raw::c_char,
+    ) -> ::std::os::raw::c_int,
+>;
+pub type VtRelease = ::std::option::Option<unsafe extern "C" fn(arg1: *mut VT_DRIVER_T)>;
 unsafe extern "C" {
     pub fn prysm_vt_create(
-        function: ::std::option::Option<unsafe extern "C" fn() -> *mut VT_DRIVER_T>,
+        function: VtCreate,
         driver: *mut *mut VT_DRIVER,
         error: *mut ::std::os::raw::c_char,
         error_length: usize,
@@ -72,13 +125,7 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn prysm_vt_init(
-        function: ::std::option::Option<
-            unsafe extern "C" fn(
-                arg1: *mut VT_DRIVER_T,
-                arg2: *const ::std::os::raw::c_char,
-                arg3: *mut ::std::os::raw::c_char,
-            ) -> ::std::os::raw::c_int,
-        >,
+        function: VtInit,
         driver: *mut VT_DRIVER,
         caller: *const ::std::os::raw::c_char,
         client: *mut ::std::os::raw::c_char,
@@ -88,13 +135,7 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn prysm_vt_preprocess(
-        function: ::std::option::Option<
-            unsafe extern "C" fn(
-                arg1: *mut VT_DRIVER_T,
-                arg2: *mut ::std::os::raw::c_char,
-                arg3: *mut _LibVtCaptureProperties,
-            ) -> ::std::os::raw::c_int,
-        >,
+        function: VtPreprocess,
         driver: *mut VT_DRIVER,
         client: *mut ::std::os::raw::c_char,
         properties: *mut _LibVtCaptureProperties,
@@ -104,13 +145,7 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn prysm_vt_plane(
-        function: ::std::option::Option<
-            unsafe extern "C" fn(
-                arg1: *mut VT_DRIVER_T,
-                arg2: *mut ::std::os::raw::c_char,
-                arg3: *mut _LibVtCapturePlaneInfo,
-            ) -> ::std::os::raw::c_int,
-        >,
+        function: VtPlaneInfo,
         driver: *mut VT_DRIVER,
         client: *mut ::std::os::raw::c_char,
         plane: *mut _LibVtCapturePlaneInfo,
@@ -120,12 +155,7 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn prysm_vt_buffer(
-        function: ::std::option::Option<
-            unsafe extern "C" fn(
-                arg1: *mut VT_DRIVER_T,
-                arg2: *mut _LibVtCaptureBufferInfo,
-            ) -> ::std::os::raw::c_int,
-        >,
+        function: VtCurrentCaptureBuffInfo,
         driver: *mut VT_DRIVER,
         buffer: *mut _LibVtCaptureBufferInfo,
         error: *mut ::std::os::raw::c_char,
@@ -134,12 +164,7 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn prysm_vt_client(
-        function: ::std::option::Option<
-            unsafe extern "C" fn(
-                arg1: *mut VT_DRIVER_T,
-                arg2: *mut ::std::os::raw::c_char,
-            ) -> ::std::os::raw::c_int,
-        >,
+        function: VtProcess,
         driver: *mut VT_DRIVER,
         client: *mut ::std::os::raw::c_char,
         error: *mut ::std::os::raw::c_char,
@@ -148,7 +173,7 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn prysm_vt_release(
-        function: ::std::option::Option<unsafe extern "C" fn(arg1: *mut VT_DRIVER_T)>,
+        function: VtRelease,
         driver: *mut VT_DRIVER,
         error: *mut ::std::os::raw::c_char,
         error_length: usize,

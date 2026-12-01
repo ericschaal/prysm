@@ -1,7 +1,8 @@
 //! One VTCapture tap. Lifecycle ported from hyperion-webos.
 use crate::ffi::{
-    BufferInfo, PlaneInfo, Properties, VtBuffer, VtClient, VtCreate, VtInit, VtPlane, VtPreprocess,
-    VtRelease, prysm_vt_buffer, prysm_vt_client, prysm_vt_create, prysm_vt_init, prysm_vt_plane,
+    BufferInfo, Entry, PlaneInfo, Properties, VtCreate, VtCurrentCaptureBuffInfo, VtFinalize,
+    VtInit, VtPlaneInfo, VtPostprocess, VtPreprocess, VtProcess, VtRelease, VtStop,
+    prysm_vt_buffer, prysm_vt_client, prysm_vt_create, prysm_vt_init, prysm_vt_plane,
     prysm_vt_preprocess, prysm_vt_release,
 };
 use crate::{Operation, operation::status};
@@ -97,16 +98,16 @@ impl From<prysm_webos_luna_sys::Error> for Error {
 const MESSAGE: usize = 512;
 
 native_api!(VtApi, ["libvtcapture.so.1", "libvtcapture.so"], {
-    create: VtCreate = Operation::VtCreate.as_str(),
-    init: VtInit = Operation::VtInit.as_str(),
-    preprocess: VtPreprocess = Operation::VtPreprocess.as_str(),
-    plane: VtPlane = Operation::VtPlaneInfo.as_str(),
-    process: VtClient = Operation::VtProcess.as_str(),
-    buffer: VtBuffer = Operation::VtCurrentCaptureBuffInfo.as_str(),
-    stop: VtClient = Operation::VtStop.as_str(),
-    postprocess: VtClient = Operation::VtPostprocess.as_str(),
-    finalize: VtClient = Operation::VtFinalize.as_str(),
-    release: VtRelease = "vtCapture_release",
+    create: Entry<VtCreate> = Operation::VtCreate.as_str(),
+    init: Entry<VtInit> = Operation::VtInit.as_str(),
+    preprocess: Entry<VtPreprocess> = Operation::VtPreprocess.as_str(),
+    plane: Entry<VtPlaneInfo> = Operation::VtPlaneInfo.as_str(),
+    process: Entry<VtProcess> = Operation::VtProcess.as_str(),
+    buffer: Entry<VtCurrentCaptureBuffInfo> = Operation::VtCurrentCaptureBuffInfo.as_str(),
+    stop: Entry<VtStop> = Operation::VtStop.as_str(),
+    postprocess: Entry<VtPostprocess> = Operation::VtPostprocess.as_str(),
+    finalize: Entry<VtFinalize> = Operation::VtFinalize.as_str(),
+    release: Entry<VtRelease> = "vtCapture_release",
 });
 
 fn vt_result(code: i32, error: &[u8]) -> Result<i32, Error> {
