@@ -2,13 +2,9 @@
 
 Prysm is one Cargo workspace at the repository root, with every crate under
 `crates/` in one folder per layer, plus the npm workspace in
-[`frontend/`](../../frontend/README.md). Concurrency lives in
-[`prysm-runtime`](../../crates/engine/runtime/src/lib.rs): one engine task owns settings
-and intent, one session thread owns a source, the processor and an output.
-Adapters are single-trait objects with no channels or state machines. Design
-and rationale: [architecture](architecture.md) and its
-[decision](decisions/2026-11-12-one-runtime-plain-adapters.md).
-The implementation before 1.0 is in the tag `pre-1.0-consolidation`.
+[`frontend/`](../../frontend/README.md). Design and rationale:
+[architecture](architecture.md). The implementation before 1.0 is in the tag
+`pre-1.0-consolidation`.
 
 ## Layout
 
@@ -45,21 +41,10 @@ do not include FFmpeg, so `file` does not work there; use `device` or `remote`.
 
 A `file` source plays once (`"repeat": true` loops it); at its end lighting
 stops without a failure and the target becomes `off`. The `remote` source
-receives the TV's WebSocket on the portal (`/api/v1/capture/stream`), only
-while lighting runs, and asks the sender for the stream its settings describe
-(size, rate, menus, encoding; see
-[capture-remote](../../crates/adapters/capture-remote/README.md)); the TV's slim worker
-takes the one Prysm address (`http://host:8787`, or `https://` behind a
-reverse proxy), reconnects every second (resolving a host name at each
-attempt), reports that it is waiting meanwhile, captures and encodes as
-requested, and stops capturing while lighting is off (the receiver closes the
-stream as stopped). A second TV that connects takes the stream over; the
-first stops sending until its worker restarts (capture stopped and started,
-the TV waking, or a new Prysm address). It needs the portal: under `--no-portal` nothing receives. A sender that cannot produce the request (its
-encoder failed) refuses it, and lighting stops with its reason. While lighting runs, the state's
-`input` gives the measured frame rate and whether frames are arriving; while
-none arrive lighting is waiting for video and the output is left to its own
-state.
+receives a slim TV's stream on the portal (`/api/v1/capture/stream`), only
+while lighting runs, so under `--no-portal` nothing receives
+([capture-remote](../../crates/adapters/capture-remote/README.md),
+[slim worker](webos.md#supervisor-and-worker)).
 
 ```sh
 cargo run -p prysm-headless -- --help
@@ -92,22 +77,15 @@ Options:
 serves [Prometheus metrics](../../crates/surfaces/web-portal/HTTP-CONTRACT.md#metrics).
 `--check-settings` validates the settings file against the host's capture and
 output kinds, prints `settings OK` or the invalid field with its causes and
-exits 0 or 1, without opening a device or the portal. Log lines (`tracing`
-events, including those of the shared capture and processing crates) go to
-stderr as `prysm-headless: warn <target>: <message> <fields>`, filtered by
-`RUST_LOG` (default `warn,prysm=info`). While the TUI's preview owns the
-terminal and stderr is a terminal (whichever one), log lines go only to
-`--log-file` and status lines wait. When the preview ends, also when it
-failed, the status lines give the net change since the last one printed
-(not each intermediate state), and the message of a panic meanwhile is
-printed. The TV workers
-log the same way to stderr. The portal is reachable on the LAN
-without a password and refuses browser pages from other sites unless allowed;
-see [portal access](../../crates/surfaces/web-portal/HTTP-CONTRACT.md#access). Hosts print
-the portal URL, start idle, report state changes on stderr and stop on
-SIGINT/SIGTERM (the TUI also on `q`). A second SIGINT or SIGTERM while they
-shut down exits at once, without finishing the stop; FFmpeg children of the
-`file` source are killed then too.
+exits 0 or 1, without opening a device or the portal. Logs go to stderr,
+filtered by `RUST_LOG` ([logs](debugging.md#logs)). The portal is reachable
+on the LAN without a password and refuses browser pages from other sites
+unless allowed; see
+[portal access](../../crates/surfaces/web-portal/HTTP-CONTRACT.md#access).
+Hosts print the portal URL, start idle, report state changes on stderr and
+stop on SIGINT/SIGTERM (the TUI also on `q`). A second SIGINT or SIGTERM
+while they shut down exits at once, without finishing the stop; FFmpeg
+children of the `file` source are killed then too.
 
 Exit codes: 0 after a clean stop or `--help`/`--version`, 1 if starting or
 shutdown failed, 2 for bad arguments, 101 if a panic ended the host
@@ -136,19 +114,12 @@ impl SourceFactory for Camera {
 // them as "capture.fps".
 ```
 
-An **output** implements `OutputFactory`. Its readiness check can also
-report physical power and who controls the display. The runtime calls
-`open_for_sync` only after capture has opened. WLED grants a fresh user
-request permission to clear an override. A resumed stream respects an
-override and hands the display to Effects. While streaming, `report()`
-supplies device diagnostics without blocking the session. After a quiet
-spell the handle can release the display until the next frame.
-
-`LedOutput::release` consumes the handle during cleanup. The separate
-`OutputFactory::set_power` controls the device without starting a stream.
-An unavailable required adapter can signal a recovery through its monitor.
-See [error handling](error-handling.md#rules) for restart and release rules.
-Register an output with `.output(MyLeds)` in each host that offers it.
+An **output** implements `OutputFactory` and `LedOutput`
+([registry.rs](../../crates/engine/ports/src/registry.rs); the
+[WLED output](../../crates/adapters/output-wled/src/lib.rs) is the full
+example). See [error handling](error-handling.md#rules) for restart and
+release rules. Register an output with `.output(MyLeds)` in each host that
+offers it.
 
 A **surface** gets an `EngineHandle` (commands, snapshot watch, preview and
 colors watches)
@@ -170,25 +141,13 @@ async fn log(engine: EngineHandle, shutdown: Shutdown) -> prysm_ports::Result<()
 
 ## Build and test
 
-From the repository root, `cargo xtask check` runs every check in order
-([check](README.md#check)). For a quicker loop:
-
-```sh
-cargo xtask check rust                                       # one group of it
-npm --prefix frontend ci && npm --prefix frontend run bundle   # the portal the hosts embed
-cargo test --workspace --all-targets --offline
-```
-
+Commands: [build and run](README.md#build-and-run) and [check](README.md#check).
 `cargo build` builds the two hosts (the default members). `prysm-host`
-(`crates/hosts/common`) embeds the portal bundles for every host that serves one,
-including `prysm-webos`; without `frontend/dist`, a debug build serves a "not
-built" page and a release build fails ([build](README.md#build-and-run)). Its
-feature `desktop`, which only the two desktop hosts enable, adds the adapter
-list they share (`desktop_adapters`), so the TV worker builds none of them.
-`xtask` depends on no host, so it builds fast on a fresh checkout; CI's
-package jobs build with its `dist` command. Every build uses the Rust that
-[`rust-toolchain.toml`](../../rust-toolchain.toml) pins. Builds do not
-deploy.
+(`crates/hosts/common`) embeds the portal bundles for every host that
+serves one; its feature `desktop`, which only the two desktop hosts enable,
+adds the adapter list they share, so the TV worker builds none of them.
+`xtask` depends on no host, so it builds fast on a fresh checkout. Builds do
+not deploy.
 
 ## Not done yet
 

@@ -54,9 +54,7 @@ oldest first, show in the TV app's **View diagnostics** (the state's `log`;
 stderr on `/dev/null`, so that is the only place its lines show under Luna
 activation. The boot hook's `setup` runs without the service and writes to
 `/tmp/io.github.ericschaal.prysm-setup.log`; a failed setup from the app
-shows its stderr as the failure. Each new line is published to `getState`
-subscribers, so nothing the supervisor logs at `info` or above repeats on
-its own: its subscription renewals are `debug`.
+shows its stderr as the failure.
 
 For rates and timing over time, enable [metrics](monitoring.md).
 
