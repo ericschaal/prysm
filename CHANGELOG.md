@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.0.0](https://github.com/ericschaal/prysm/compare/v1.0.0-rc.4...v1.0.0) (2026-12-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **webos:** the TV service's Luna API is version 5: a worker phase carries what is asked and what failed.
+* `session.state` can be `unanswered`, where it was `stopped` with `device.issue` `unreachable`.
+
+### Features
+
+* a desktop host's failure line says the next step ([af71039](https://github.com/ericschaal/prysm/commit/af71039b03fe8e9fd82c3651493b97f38786eb9f))
+* Off, effects and screen sync wait for lights that do not answer, and the portal and the TV app say so ([af71039](https://github.com/ericschaal/prysm/commit/af71039b03fe8e9fd82c3651493b97f38786eb9f))
+* **webos:** the TV service says what it asks of the person, and the TV app shows it with its one fix ([af71039](https://github.com/ericschaal/prysm/commit/af71039b03fe8e9fd82c3651493b97f38786eb9f))
+* **webos:** the TV supervisor's own log lines show in the diagnostics tail ([af71039](https://github.com/ericschaal/prysm/commit/af71039b03fe8e9fd82c3651493b97f38786eb9f))
+
+
+### Bug Fixes
+
+* **capture-remote:** a sender's bad data fails the source, with close 4002 ([af71039](https://github.com/ericschaal/prysm/commit/af71039b03fe8e9fd82c3651493b97f38786eb9f))
+* **settings-file:** unreadable settings stay in place when their backup fails ([af71039](https://github.com/ericschaal/prysm/commit/af71039b03fe8e9fd82c3651493b97f38786eb9f))
+* **tv-ui:** the status card says On while a picture arrives without video ([af71039](https://github.com/ericschaal/prysm/commit/af71039b03fe8e9fd82c3651493b97f38786eb9f))
+* video the TV refuses to share (AirPlay) is waited for and said plainly, not retried into a restart loop ([af71039](https://github.com/ericschaal/prysm/commit/af71039b03fe8e9fd82c3651493b97f38786eb9f))
+* **web-portal:** a stopped state stream says why, not "Reconnecting" ([af71039](https://github.com/ericschaal/prysm/commit/af71039b03fe8e9fd82c3651493b97f38786eb9f))
+* **webos:** Screen sync resumes after TV standby ([af71039](https://github.com/ericschaal/prysm/commit/af71039b03fe8e9fd82c3651493b97f38786eb9f))
+
+
+### Continuous Integration
+
+* Release Please proposes final versions ([f9ac9d4](https://github.com/ericschaal/prysm/commit/f9ac9d4041cbc8fa5b4155c6d0d91bfa51d894c9))
+
 ## [1.0.0-rc.4](https://github.com/ericschaal/prysm/compare/v1.0.0-rc.3...v1.0.0-rc.4) (2026-11-24)
 
 
