@@ -5,45 +5,19 @@ command or watch. The complete contract (routes, bodies, limits, status codes)
 is [HTTP-CONTRACT.md](../../crates/surfaces/web-portal/HTTP-CONTRACT.md); generated
 types live in `@prysm/contracts/application` ([contracts](contracts.md)).
 
-## Routes at a glance
-
-| Route | Purpose |
-| --- | --- |
-| `GET /api/v1/state`, `GET /api/v1/state/stream` | The whole state, once or as server-sent events after every change |
-| `PUT /api/v1/target` | `off`, `screen_sync` or `effects` (the output's own effects) |
-| `PUT /api/v1/settings` | Replace the whole settings document from an expected revision |
-| `PUT /api/v1/processing/trial` | Light with a processing section without saving it, while a slider is dragged |
-| `GET /api/v1/preview/stream` | Picture and sampled area, at most 8 per second |
-| `GET /api/v1/colors/stream` | Up to 16 LED colours per edge, for Home's light and LED band |
-| `PUT`, `DELETE /api/v1/calibration` | Show or clear a calibration pattern on the TV |
-| `GET /api/v1/candidates/{section}/{kind}` | What an adapter can find: video devices, WLED lights |
-| `POST /api/v1/capture/modes` | What a capture section's hardware delivers: sizes and rates, or unknown |
-| `GET /metrics` | Prometheus text, only with `--metrics` |
-
 Commands answer once applied (`204`), not with an operation ID. A client that
 loses a reply reads the state instead of resubmitting.
 
 ## Access
 
-There is no login or token. Anyone who can reach the port can read the state
+There is no login or token: anyone who can reach the port can read the state
 and control the lights. The portal refuses requests from web pages of other
 sites by their `Origin` header, unless the host was started with
-`--allow-origin ORIGIN` (`null` for the slim TV app, `*` for any). The
-portal's own pages are those whose `Origin` is `http://` or `https://` plus
-the request's `Host`, so a reverse proxy that serves the portal over HTTPS
-and forwards `Host` needs no option; one that rewrites `Host` needs
-`--allow-origin https://prysm.example.com`. `Host` is not checked, so DNS
-rebinding is not prevented. The full TV worker allows `null`, the origin of
-its `file://` TV app. Allowing `null` stops ordinary pages of other sites,
-but not a deliberate attacker: any site can put its script in a sandboxed
-frame, whose origin is `null` too. Keep the portal on a trusted LAN, or bind
-it to `127.0.0.1` with `--listen`.
-
-Candidates and capture modes are lookups the portal runs off the engine's
-mailbox, each once at a time: who asks the same while it runs gets its
-answer, so no client can stack up blocking lookups. The
-portal waits for every command without a deadline of its own, since each
-ends (see [architecture](architecture.md#shutdown-ordering)).
+`--allow-origin ORIGIN` (`null` for the slim TV app, `*` for any). Allowing
+`null` stops ordinary pages of other sites, but not a deliberate attacker,
+and DNS rebinding is not prevented. Keep the portal on a trusted LAN, or bind
+it to `127.0.0.1` with `--listen`. The rules, reverse proxies included:
+[access](../../crates/surfaces/web-portal/HTTP-CONTRACT.md#access).
 
 ## Settings ownership
 

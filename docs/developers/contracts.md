@@ -95,11 +95,22 @@ flowchart LR
     Types --> Bundles[Frontend bundles] --> Hosts[Rust hosts embed assets]
 ```
 
+```sh
+cargo xtask codegen          # after a Rust contract change
+cargo xtask codegen --check  # fail on drift without writing
+```
+
 The [generator](../../frontend/scripts/codegen.mjs) translates each named document
-mechanically; it has no type mappings or adapter branches. Generated files are
-checked in; `cargo xtask codegen` runs the exporter once and passes its output
-to the generator, and `--check` fails on missing, changed or obsolete files
-without writing. `fixtures.json` holds actual Rust serializations of every root, which
+mechanically (openapi-typescript for the types, Ajv for standalone runtime
+validators); it has no type mappings or adapter branches. Generated files are
+checked in; `cargo xtask codegen` runs the exporter once (so it needs a Rust
+toolchain, and `libclang` on Linux) and passes its output to
+`npm run codegen`, which only translates it and, run on its own, names the
+xtask command. `--check` fails on missing, changed or obsolete files
+without writing. The same export gives the acceptance runner its Python
+wire types. Validate external JSON with the generated checks before passing
+it to typed code; the bundles run them without compiling code in the
+browser. `fixtures.json` holds actual Rust serializations of every root, which
 the [contract tests](../../frontend/tests/contracts.test.mjs) validate against the
 generated schemas. `constants.generated.ts` holds server-known values as
 `export const … as const` (`builtInStyles`; `captureDefaults`, each capture

@@ -35,7 +35,11 @@ There are no tokens, leases or locks. The TV app and the phone both follow
    Cancel deletes it and restores the previous one.
 3. The TV plays the chosen pattern full screen from bundled H.264 fragments
    through Media Source Extensions ([patterns.ts](../../frontend/packages/tv-ui/patterns.ts)).
-   Back on the TV sends `DELETE` and leaves the lights on.
+   The gray pattern already plays under the QR code, so the video pipeline
+   and capture run before the first pattern. Back on the TV (or hiding the
+   app) sends `DELETE` and leaves the lights on. Without MSE support for the
+   fragments' codec, or while the lights do not follow this TV's picture,
+   the TV's Calibrate colours row is disabled with the reason.
 
 This is visual matching, not optical measurement.
 
