@@ -166,6 +166,11 @@ fn steps(groups: &[Group]) -> impl Iterator<Item = Step> {
 /// them for Linux in the Docker build image. Otherwise a note names the
 /// platform whose code was not checked here (CI checks both).
 pub fn run(groups: &[Group], keep_going: bool, with_docker: bool) -> Result<()> {
+    if with_docker && cfg!(target_os = "linux") {
+        bail!(
+            "--with-docker checks Linux code from macOS; on Linux, `cargo xtask check` already does"
+        );
+    }
     if steps(groups).any(|step| step.group() == Group::Frontend) {
         npm::install_if_stale()?;
     }

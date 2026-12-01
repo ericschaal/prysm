@@ -48,8 +48,8 @@ enum Command {
         /// Run every step and report all failures at the end.
         #[arg(long)]
         keep_going: bool,
-        /// Also run the rust group for Linux in the Docker build image; from
-        /// macOS, this checks the Linux-only code. Needs Docker.
+        /// macOS only: also run the rust group for Linux in the Docker build
+        /// image, to check the Linux-only code. Needs Docker.
         #[arg(long)]
         with_docker: bool,
     },
