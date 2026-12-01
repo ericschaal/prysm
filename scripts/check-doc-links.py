@@ -91,12 +91,17 @@ def external_error(url):
     return "HTTP request failed"
 
 
+def public_files(root):
+    """Files a clean checkout has: tracked or staged. Untracked local files (agent notes) are not public."""
+    names = subprocess.check_output(["git", "ls-files", "-z", "--cached"], cwd=root).decode().split("\0")
+    return {root / name for name in names if name and (root / name).exists()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--external", action="store_true", help="also GET public HTTP(S) URLs, with retries")
     args = parser.parse_args()
-    names = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT).decode().split("\0")
-    public = {ROOT / name for name in names if name and (ROOT / name).exists()}
+    public = public_files(ROOT)
     errors, urls, count = [], set(), 0
     markdown = sorted(p for p in public if p.suffix.lower() == ".md")
     for source in markdown:
