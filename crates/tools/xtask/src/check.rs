@@ -162,15 +162,15 @@ fn steps(groups: &[Group]) -> impl Iterator<Item = Step> {
 /// and reports all failures at the end. The npm packages are installed only
 /// for frontend steps, so the other groups need no Node.js.
 ///
-/// The Rust checks cover the host's platform only. Unless `host_only`, macOS
-/// also runs them for Linux in Docker, and Linux says that the macOS-only
-/// code was not checked (CI's `rust (macos-26)` job checks it).
-pub fn run(groups: &[Group], keep_going: bool, host_only: bool) -> Result<()> {
+/// The Rust checks cover the host's platform only; `with_docker` also runs
+/// them for Linux in the Docker build image. Otherwise a note names the
+/// platform whose code was not checked here (CI checks both).
+pub fn run(groups: &[Group], keep_going: bool, with_docker: bool) -> Result<()> {
     if steps(groups).any(|step| step.group() == Group::Frontend) {
         npm::install_if_stale()?;
     }
     let rust = steps(groups).any(|step| step.group() == Group::Rust);
-    let linux_in_docker = rust && !host_only && cfg!(target_os = "macos");
+    let linux_in_docker = rust && with_docker;
     let mut checks: Vec<(&str, Result<Command>)> = steps(groups)
         .map(|step| (step.name(), Ok(step.command())))
         .collect();
@@ -199,11 +199,16 @@ pub fn run(groups: &[Group], keep_going: bool, host_only: bool) -> Result<()> {
             }
         }
     }
-    if rust && !host_only && cfg!(target_os = "linux") {
-        eprintln!(
-            "note: macOS-only code (cfg(target_os = \"macos\")) was not checked; \
-             CI's rust (macos-26) job checks it"
-        );
+    if rust {
+        let unchecked = if cfg!(target_os = "macos") {
+            (!linux_in_docker)
+                .then_some("Linux-only code was not checked (--with-docker checks it)")
+        } else {
+            Some("macOS-only code was not checked")
+        };
+        if let Some(unchecked) = unchecked {
+            eprintln!("note: {unchecked}; CI checks both platforms.");
+        }
     }
     let took = process::duration(started.elapsed());
     if failed.is_empty() {

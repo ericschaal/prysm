@@ -1,5 +1,5 @@
-//! The Linux Rust checks in the Docker build image, which `cargo xtask check`
-//! runs on macOS for the code a Mac build skips (`cfg(target_os = "linux")`).
+//! `cargo xtask check --with-docker`: the Linux Rust checks in the Docker build
+//! image, for the code a Mac build skips (`cfg(target_os = "linux")`).
 use crate::process;
 use anyhow::{Context, Result};
 use std::process::Command;
@@ -15,7 +15,7 @@ fn image() -> Result<&'static str> {
         .context("packaging/docker/Dockerfile has no `FROM … AS build` stage")
 }
 
-/// `cargo xtask check rust --host-only` in the build image. The container's
+/// `cargo xtask check rust` in the build image. The container's
 /// target directory and Cargo registry are Docker volumes, so Linux artifacts
 /// never mix with the host's; clang is for bindgen, as in CI's `rust-linux`.
 pub fn linux_checks(keep_going: bool) -> Result<Command> {
@@ -26,7 +26,7 @@ pub fn linux_checks(keep_going: bool) -> Result<Command> {
         "apt-get update -qq \
          && apt-get install -y -qq --no-install-recommends clang libclang-dev >/dev/null \
          && rustup component add clippy rustfmt \
-         && cargo xtask check rust --host-only",
+         && cargo xtask check rust",
     );
     if keep_going {
         script.push_str(" --keep-going");

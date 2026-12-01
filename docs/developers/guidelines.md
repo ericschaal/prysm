@@ -49,8 +49,9 @@ the changelog. Gas Town opens, reviews and merges the pull requests.
 
 ## Checks and hardware
 
-- `cargo xtask check` before every PR. On macOS it also runs the Rust checks
-  for Linux in Docker; on Linux it notes that macOS-only code is left to CI.
+- `cargo xtask check` before every PR. It checks the Rust code for the
+  platform it runs on; `--with-docker` also checks Linux from macOS. CI checks
+  both platforms.
 - Never symlink `frontend/node_modules` between checkouts: `cargo xtask`
   reinstalls the packages through the link.
 - TV tests run under the isolated

@@ -48,10 +48,10 @@ enum Command {
         /// Run every step and report all failures at the end.
         #[arg(long)]
         keep_going: bool,
-        /// Check only this machine's platform: on macOS, skip the Linux Rust
-        /// checks in Docker; on Linux, skip the note about macOS-only code.
+        /// Also run the rust group for Linux in the Docker build image; from
+        /// macOS, this checks the Linux-only code. Needs Docker.
         #[arg(long)]
-        host_only: bool,
+        with_docker: bool,
     },
     /// Build artifacts into dist/ and record them in dist/manifest.json.
     Dist {
@@ -87,8 +87,8 @@ fn main() -> anyhow::Result<ExitCode> {
         Command::Check {
             groups,
             keep_going,
-            host_only,
-        } => check::run(&groups, keep_going, host_only)?,
+            with_docker,
+        } => check::run(&groups, keep_going, with_docker)?,
         Command::Dist { targets } => dist::run(&targets)?,
         Command::Doctor => return Ok(doctor::run()),
         Command::ReleaseArtifacts {
