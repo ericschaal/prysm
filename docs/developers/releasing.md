@@ -30,7 +30,7 @@ Everything else derives from it:
 Nothing else carries it. The crates are `0.0.0` (`[workspace.package]`;
 they are never published), so `Cargo.toml` and `Cargo.lock` never change for a
 release. The OpenAPI documents' `info.version` is their API's own version
-(the HTTP documents' `1`, Luna's `4`), and the exported `State` fixtures
+(the HTTP documents' `1`, Luna's `5`), and the exported `State` fixtures
 carry a fixed `version`, so generated contracts never change for a release.
 [scripts/check-release.py](../../scripts/check-release.py) checks this: VERSION
 is a semantic version without build metadata (an image tag cannot hold
