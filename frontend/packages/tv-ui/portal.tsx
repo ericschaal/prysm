@@ -1,78 +1,80 @@
+import {
+  PowerIcon,
+  EffectsIcon,
+  SyncIcon,
+} from '@prysm/application-react/icons';
 /** The lighting card: what the lights do on the Prysm that drives them. */
-import { useState } from 'react';
+import type { ReactNode } from 'react';
+import { useLightingRequest } from '@prysm/application-react';
 import {
   describeOutputIssue,
   describeSituation,
-  failureOf,
-  lightingSituation,
+  pictureOf,
   plainFailure,
+  REFUSED_VIDEO,
   situationFailure,
   type LightingSituation,
   type LightingTarget,
-  type TargetReading,
+  type Picture,
 } from '@prysm/application-client';
 import type { Flavor } from '@prysm/webos-platform';
+import type { ModeRoute } from './modes';
 import type { PortalSnapshot, PortalView } from './portal-connection';
+import { actionOf, needsServiceSetup, wordsOf, type Status } from './status';
+import { PrimaryButton, StatusCard } from './status-card';
 
 const effectsOf = (snapshot: PortalSnapshot) =>
   snapshot.settings.output?.kind === 'wled' ? 'WLED effects' : null;
 
+/** The message while screen sync runs without a picture; not a problem. */
+const waitingMessage: Record<Exclude<Picture, 'arriving'>, string> = {
+  quiet: 'No picture arriving yet.',
+  refused: REFUSED_VIDEO,
+};
+
 /**
- * The lighting card: the three modes, always in the same place, and one
- * message under them (at most two short lines) when the chosen mode does not
- * say it all: starting, a problem, or why the buttons cannot work.
+ * The status card, and under it the lighting card: Power, the available
+ * modes while On, and one message under them (at most two short lines) when
+ * the chosen mode does not say it all: starting, a problem, or why the
+ * buttons cannot work. `children` take the lighting card's place.
  */
 export function LightingCard({
   flavor,
   portal,
   connecting,
+  route,
+  request,
+  lighting,
+  status,
+  changing,
+  onPrimary,
+  children,
 }: {
+  lighting: LightingSituation | undefined;
+  status: Status;
+  /** A command to the service is on its way. */
+  changing: boolean;
+  onPrimary: () => void;
+  children?: ReactNode;
   flavor: Flavor;
   portal: PortalView;
   /** The TV service has not answered yet, so where Prysm is is not known. */
   connecting: boolean;
+  /** Where a mode is sent. */
+  route: ModeRoute;
+  request: (target: LightingTarget | 'remembered') => Promise<unknown>;
 }) {
-  const [pending, setPending] = useState<LightingTarget | null>(null);
   const { snapshot, connection } = portal;
   const full = flavor === 'full';
   const effects = snapshot ? effectsOf(snapshot) : null;
-  const lighting = snapshot ? lightingSituation(snapshot) : null;
-  /**
-   * The latest refused press, with the lights as they were then: a command
-   * that timed out may still have run, so it is shown only until they change.
-   */
-  const [refusal, setRefusal] = useState<{
-    text: string;
-    target: TargetReading | undefined;
-    kind: LightingSituation['kind'] | undefined;
-  } | null>(null);
-  // Gone once the lights change, also when they change back.
-  if (
-    refusal &&
-    (refusal.target !== snapshot?.target || refusal.kind !== lighting?.kind)
-  )
-    setRefusal(null);
-  const error = refusal?.text ?? '';
-
-  async function choose(target: LightingTarget) {
-    const at = { target: snapshot?.target, kind: lighting?.kind };
-    setPending(target);
-    setRefusal(null);
-    try {
-      await portal.setTarget(target);
-    } catch (reason) {
-      setRefusal({
-        text: plainFailure(
-          failureOf(reason),
-          target,
-          effects ?? 'Device effects',
-        ),
-        ...at,
-      });
-    } finally {
-      setPending(null);
-    }
-  }
+  const onService = route === 'service';
+  const {
+    pending,
+    refusal: error,
+    run,
+  } = useLightingRequest(snapshot?.target, lighting?.kind, (failure, asked) =>
+    plainFailure(failure, asked, effects ?? 'Device effects'),
+  );
 
   /** Shown under the modes; `null` when the chosen mode says it all. */
   let message: string | null = null;
@@ -81,6 +83,8 @@ export function LightingCard({
   let said = '';
   if (connecting) {
     message = 'Connecting to Prysm…';
+  } else if (route !== 'portal') {
+    said = 'Prysm stopped.';
   } else if (!portal.baseUrl) {
     message = full
       ? 'Waiting for Prysm on this TV…'
@@ -90,15 +94,16 @@ export function LightingCard({
       'This TV is too old to control the lights. Use the web portal on your phone.';
     attention = true;
   } else if (snapshot && lighting) {
-    said = describeSituation(lighting, effects ?? 'Device effects').sentence;
-    // Said also with the lights off: settings that could not be applied.
+    said =
+      lighting.kind === 'sync'
+        ? 'Screen sync requested.'
+        : describeSituation(lighting, effects ?? 'Device effects').sentence;
     const failure = situationFailure(lighting);
     const kind = snapshot.settings.capture?.kind;
     if (lighting.kind === 'faulted') {
       message = said;
       attention = true;
     } else if (lighting.kind === 'unknown') {
-      // Newer than this app; what the state carries is still said.
       const carried = failure
         ? ` ${plainFailure(failure, 'unknown', effects ?? 'Device effects')}`
         : '';
@@ -106,6 +111,12 @@ export function LightingCard({
       attention = !!failure;
     } else if (!snapshot.settings.output) {
       message = 'Set up your lights in the web portal first.';
+    } else if (snapshot.control?.waiting) {
+      if (!full)
+        message =
+          snapshot.control.waiting === 'capture'
+            ? 'Waiting for the video source.'
+            : 'Waiting for the lights.';
     } else if (failure) {
       const still =
         lighting.kind === 'failed' && lighting.effectsOn
@@ -117,31 +128,38 @@ export function LightingCard({
         effects ?? 'Device effects',
       )}${still}`;
       attention = true;
+    } else if (snapshot.control?.external) {
+      if (!full) message = 'Live stream detected.';
     } else if (snapshot.device.issue && lighting.kind === 'sync') {
       message = describeOutputIssue(snapshot.device.issue);
       attention = true;
-    } else if (!full && kind !== 'remote') {
+    } else if (lighting.kind === 'unanswered') {
+      message = said;
+      attention = true;
+    } else if (
+      !full &&
+      snapshot.target === 'screen_sync' &&
+      kind !== 'remote'
+    ) {
       message =
         'This Prysm uses another picture. Choose LG TV on your network in its web portal.';
       attention = true;
-    } else if (lighting.kind === 'starting') {
-      message = said;
-    } else if (
-      lighting.kind === 'sync' &&
-      lighting.input &&
-      !lighting.input.receiving
-    ) {
-      message = 'No picture arriving yet.';
+    } else if (lighting.kind === 'sync' && lighting.input) {
+      const picture = pictureOf(lighting.input);
+      if (picture !== 'arriving') message = waitingMessage[picture];
     }
   } else if (portal.reach === 'refused') {
     message = full
       ? 'Prysm on this TV doesn’t answer the app. Close and open the app again.'
-      : 'Prysm on your computer doesn’t take commands from the TV. The TV guide shows how to allow it.';
+      : 'Prysm doesn’t take commands from the TV. The TV guide shows how to allow it.';
+    attention = true;
+  } else if (portal.stopped) {
+    message = portal.stopped;
     attention = true;
   } else if (connection?.error) {
     message = full
       ? 'Can’t reach Prysm on this TV. Service options can repair it.'
-      : 'Can’t reach Prysm on your computer. Check that it’s running.';
+      : 'Can’t reach Prysm at the saved address. Check that it’s running.';
     attention = true;
   } else message = 'Connecting to Prysm…';
   if (error) {
@@ -150,64 +168,126 @@ export function LightingCard({
   }
 
   // A press in flight does not disable the track: a disabled control drops
-  // focus, which the remote navigation then moves to another column.
-  const offline = !snapshot;
+  // focus, which the remote navigation then moves to another column. On
+  // the service Power resumes the mode stored by the worker.
+  const offline = !snapshot && !onService;
   const faulted = lighting?.kind === 'faulted';
   const hasOutput = !!snapshot?.settings.output;
   const hasCapture = !!snapshot?.settings.capture;
-  const modes: { value: LightingTarget; label: string; disabled: boolean }[] = [
-    {
-      value: 'screen_sync',
-      label: 'Screen sync',
-      disabled: !hasOutput || !hasCapture,
-    },
-    {
-      value: 'effects',
-      label: effects ?? 'Effects',
-      disabled: !effects,
-    },
-    { value: 'off', label: 'Off', disabled: false },
-  ];
+  const chosen = snapshot?.control?.external ? undefined : snapshot?.target;
+  const on = !offline && route === 'portal' && chosen !== 'off';
+  const resume =
+    snapshot?.control?.remembered ?? (effects ? 'effects' : 'screen_sync');
+  const powerTarget = on ? 'off' : resume;
+  const powerDisabled =
+    connecting ||
+    route === 'unavailable' ||
+    offline ||
+    faulted ||
+    (!on &&
+      !onService &&
+      (!hasOutput || (resume === 'screen_sync' && !hasCapture)));
+  const words = wordsOf(status, flavor);
+  const serviceMissing = needsServiceSetup(status);
+  const action = actionOf(status);
+  // Try again belongs with the lights it starts; the rest with the status.
+  const retry = action === 'retry';
+  const button = action !== 'none' && (
+    <PrimaryButton action={action} busy={changing} onPress={onPrimary} />
+  );
+  let selected = chosen;
+  if (lighting?.kind === 'failed')
+    selected = lighting.effectsOn ? 'effects' : undefined;
+  else if (
+    (words.attention && lighting?.kind !== 'effects') ||
+    faulted ||
+    lighting?.kind === 'unknown' ||
+    lighting?.kind === 'unanswered'
+  )
+    selected = undefined;
+  let palette: string | undefined;
+  // No palette while setup comes first: the service's, or the lights' (`children`).
+  if (!serviceMissing && children == null) {
+    if (route === 'portal')
+      palette =
+        lighting?.kind === 'starting' ? lighting.target : lighting?.kind;
+    if (words.attention || attention) palette = 'error';
+  }
   return (
-    <section
-      className={`card lighting${attention ? ' attention' : ''}`}
-      aria-labelledby="lighting-title"
-    >
-      <h2 id="lighting-title" className="card-title">
+    <div className="light-panel" data-palette={palette}>
+      <p className="section-label" id="lighting-title">
         Your lights
-      </h2>
-      <div
-        className="modes"
-        data-row="lighting"
-        role="group"
-        aria-label="Lighting mode"
-      >
-        {modes.map((mode) => (
-          <button
-            key={mode.value}
-            type="button"
-            id={`mode-${mode.value}`}
-            className="mode"
-            aria-pressed={snapshot ? snapshot.target === mode.value : undefined}
-            disabled={offline || faulted || mode.disabled}
-            aria-busy={pending === mode.value ? true : undefined}
-            onClick={() => {
-              if (pending === null) void choose(mode.value);
-            }}
-          >
-            {mode.label}
-          </button>
-        ))}
-      </div>
-      {/* Two lines are always kept, so nothing moves when a message comes. */}
-      <p
-        id="lighting-status"
-        className="lighting-status"
-        role="status"
-        aria-live="polite"
-      >
-        {message ?? <span className="visually-hidden">{said}</span>}
       </p>
-    </section>
+      <StatusCard
+        {...words}
+        power={status.kind === 'on' || status.kind === 'off'}
+      >
+        {!retry && button}
+      </StatusCard>
+      {!serviceMissing &&
+        (children ?? (
+          <section
+            className={`card lighting${attention ? ' attention' : ''}`}
+            aria-labelledby="lighting-title"
+          >
+            <button
+              type="button"
+              id="light-power"
+              className="light-power"
+              aria-label="Power"
+              aria-pressed={on}
+              disabled={powerDisabled}
+              aria-busy={pending === powerTarget || undefined}
+              onClick={() => {
+                if (pending === null && !snapshot?.control?.busy)
+                  void run(powerTarget, (asked) =>
+                    request(onService && !on ? 'remembered' : asked),
+                  );
+              }}
+            >
+              <PowerIcon />
+            </button>
+            <div className="lighting-feedback">
+              <p
+                id="lighting-status"
+                className="lighting-status"
+                role="status"
+                aria-live="polite"
+              >
+                {message ?? <span className="visually-hidden">{said}</span>}
+              </p>
+              {retry && button}
+            </div>
+            {on && !connecting && effects && (
+              <div
+                className="modes"
+                data-row="lighting"
+                role="group"
+                aria-label="Lighting mode"
+              >
+                {(['screen_sync', 'effects'] as const).map((mode) => (
+                  <button
+                    type="button"
+                    key={mode}
+                    id={`mode-${mode}`}
+                    className="mode"
+                    aria-pressed={selected === mode}
+                    disabled={
+                      faulted || (mode === 'screen_sync' && !hasCapture)
+                    }
+                    aria-busy={pending === mode || undefined}
+                    onClick={() => {
+                      if (pending === null) void run(mode, request);
+                    }}
+                  >
+                    {mode === 'effects' ? <EffectsIcon /> : <SyncIcon />}
+                    {mode === 'effects' ? effects : 'Screen sync'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        ))}
+    </div>
   );
 }

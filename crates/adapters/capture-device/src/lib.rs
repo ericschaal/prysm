@@ -19,10 +19,10 @@ pub const STOP: prysm_ports::SourceStop = prysm_ports::SourceStop {
 };
 
 use prysm_ports::{
-    Candidate, FrameSource, Mode, Modes, Result, SourceFactory, ValidationError, capture_size,
+    Candidate, Error, FrameSource, Hangup, Mode, Modes, Readiness, Result, SourceFactory,
+    ValidationError, capture_size,
 };
 use serde::Serialize;
-use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
 /// Opens local video devices.
@@ -41,24 +41,74 @@ impl SourceFactory for DeviceSource {
     /// answers), then blocks until the device is capturing, or fails within a
     /// bounded wait that covers both.
     fn open(&self, settings: &DeviceSettings) -> Result<Box<dyn FrameSource>> {
-        let check: source::Check = Box::new({
-            let (factory, settings) = (*self, settings.clone());
-            move || {
-                let modes = factory.modes(&settings);
-                Ok(modes.check(settings.width, settings.height, settings.fps)?)
-            }
-        });
+        self.open_for_sync(settings, &Hangup::default())
+    }
+
+    fn open_for_sync(
+        &self,
+        settings: &DeviceSettings,
+        stop: &Hangup,
+    ) -> Result<Box<dyn FrameSource>> {
+        if stop.is_cut() {
+            return Err(Error::adapter(
+                "capture open cancelled",
+                prysm_ports::Stopping,
+            ));
+        }
         let fps = NonZeroU32::new(settings.fps)
             .ok_or_else(|| ValidationError::new("fps", "must be a positive frame rate"))?;
-        let (device, width, height) = (settings.device.clone(), settings.width, settings.height);
-        let capture: source::Capture = Box::new(move |sink| {
-            prysm_capture_device_sys::capture(Some(&device), width, height, fps, sink)
-        });
-        Ok(Box::new(source::DeviceFrames::start(
-            check,
-            capture,
+        let device = settings.device.clone();
+        let (width, height) = (settings.width, settings.height);
+        let settings = settings.clone();
+        let source = source::start(
             source::Deadlines::DEVICE,
-        )?))
+            stop,
+            move || check_mode(&settings),
+            move |sink| prysm_capture_device_sys::capture(Some(&device), width, height, fps, sink),
+        )?;
+        Ok(Box::new(source))
+    }
+
+    fn check(&self, settings: &DeviceSettings, _stop: &Hangup) -> Readiness<Error> {
+        match prysm_capture_device_sys::check_device(&settings.device) {
+            Ok(()) => match check_mode(settings) {
+                Ok(()) => Readiness::Ready,
+                Err(error) => Readiness::Blocked(error),
+            },
+            Err(error) => self.failure(source::failure("cannot use the video device", error)),
+        }
+    }
+
+    fn failure(&self, error: Error) -> Readiness<Error> {
+        use prysm_capture_device_sys::CaptureError;
+        if matches!(
+            error.cause::<CaptureError>(),
+            Some(CaptureError::DeviceNotFound { .. } | CaptureError::Disconnected { .. })
+        ) {
+            return Readiness::Waiting(error);
+        }
+        Readiness::Blocked(error)
+    }
+
+    fn watch(&self, settings: &DeviceSettings, stop: &Hangup) -> Option<Readiness<Error>> {
+        while !stop.is_cut() {
+            match prysm_capture_device_sys::watch_device(&settings.device, stop) {
+                Ok(false) => return None,
+                Ok(true) => {
+                    let ready = self.check(settings, stop);
+                    if !matches!(ready, Readiness::Waiting(_)) {
+                        return (!stop.is_cut()).then_some(ready);
+                    }
+                }
+                Err(error) => {
+                    return Some(Readiness::Blocked(Error::adapter(
+                        "cannot watch for video device",
+                        error,
+                    )));
+                }
+            }
+        }
+        None
     }
 
     /// The video devices present (V4L2 nodes that capture, `AVFoundation`
@@ -79,20 +129,29 @@ impl SourceFactory for DeviceSource {
     /// The `device`'s formats, within what [`DeviceSettings::validate`]
     /// accepts; unknown when the device cannot be opened or asked.
     fn modes(&self, settings: &DeviceSettings) -> Modes {
-        prysm_capture_device_sys::list_formats(&settings.device)
-            .map_or(Modes::Unknown, |listed| Modes::Known(bounded(&listed)))
+        prysm_capture_device_sys::list_formats(&settings.device).map_or(Modes::Unknown, |listed| {
+            Modes::Known {
+                modes: bounded(listed),
+            }
+        })
     }
+}
+
+fn check_mode(settings: &DeviceSettings) -> Result<()> {
+    DeviceSource
+        .modes(settings)
+        .check(settings.width, settings.height, settings.fps)?;
+    Ok(())
 }
 
 /// `listed` within what [`DeviceSettings::validate`] accepts
 /// ([`capture_size::SIZES`]), sorted and without repeats.
-fn bounded(listed: &[Mode]) -> Vec<Mode> {
-    listed
-        .iter()
-        .filter_map(|mode| mode.and(&capture_size::SIZES))
-        .collect::<BTreeSet<_>>()
+fn bounded(listed: Vec<Mode>) -> Vec<Mode> {
+    let supported = listed
         .into_iter()
-        .collect()
+        .filter_map(|mode| mode.and(&capture_size::SIZES))
+        .collect();
+    prysm_ports::sorted_unique_modes(supported)
 }
 
 #[cfg(test)]
@@ -108,7 +167,7 @@ mod mode_tests {
         let exactly = Span::exactly;
         let span = |min, max, step| Span::new(min, max, step).unwrap();
         let thirty = span(1, 30, 1);
-        let modes = bounded(&[
+        let modes = bounded(vec![
             Mode::new(exactly(1920), exactly(1080), thirty),
             Mode::new(exactly(640), exactly(360), thirty),
             Mode::new(exactly(640), exactly(360), thirty),

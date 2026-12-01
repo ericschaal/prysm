@@ -6,17 +6,9 @@
 //! deadline.
 use prysm_capture_device_sys::{CAMERA_ACCESS_WAIT, CaptureError, CaptureSink};
 use prysm_core::Frame;
-use prysm_ports::{Error, FrameSource, OwnerThread, Pull, Result, Worker};
+use prysm_ports::{Error, Escalation, Hangup, OwnerThread, Result, Worker};
 use std::sync::Arc;
 use std::time::Duration;
-
-/// The native capture as the adapter runs it: blocks until the sink asks to
-/// stop or capture fails, then releases. Private test seam.
-pub(crate) type Capture = Box<dyn FnOnce(&Arc<dyn CaptureSink>) -> CaptureResult + Send>;
-pub(crate) type CaptureResult = Result<(), CaptureError>;
-/// Checks the settings against what the device delivers. It asks the device,
-/// which may not answer, so it runs on the owner thread within `ready`.
-pub(crate) type Check = Box<dyn FnOnce() -> Result<()> + Send>;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Deadlines {
@@ -79,73 +71,64 @@ impl CaptureSink for Sink {
     }
 }
 
-/// Run `check`, then `capture`, and turn their results into the source's
-/// failure and release. A refused check has opened nothing to release.
-fn run(check: Check, capture: Capture, worker: &Worker) -> Result<()> {
-    if let Err(refused) = worker.watch("format query", check) {
-        worker.fail(refused);
-        return Ok(());
-    }
-    let sink: Arc<dyn CaptureSink> = Arc::new(Sink(worker.clone()));
-    match capture(&sink) {
-        Ok(()) => Ok(()),
-        Err(error @ CaptureError::Cleanup(_)) => {
-            let error = Error::adapter("video device release is unconfirmed", error);
-            worker.fail(error.clone());
-            Err(error)
-        }
-        Err(error) => {
-            worker.fail(Error::adapter("video device capture failed", error));
-            Ok(())
-        }
-    }
+/// `error` under `context`, escalating as its cause says.
+pub(crate) fn failure(context: &str, error: CaptureError) -> Error {
+    let escalation = error.escalation();
+    Error::adapter_escalating(context, error, escalation)
 }
 
-pub(crate) struct DeviceFrames {
-    thread: OwnerThread,
-}
-
-impl DeviceFrames {
-    /// Run `check`, start `capture` and wait for native readiness. On any
-    /// failure the device is released first.
-    pub(crate) fn start(check: Check, capture: Capture, deadlines: Deadlines) -> Result<Self> {
-        let thread = OwnerThread::spawn(
-            "prysm-capture-device",
-            "video device capture thread",
-            deadlines.release,
-            move |worker| run(check, capture, worker),
-        )?;
-        match thread.wait_ready(deadlines.ready) {
-            Ok(true) => Ok(Self { thread }),
-            Ok(false) => {
-                let late = format!("video device was not ready within {:?}", deadlines.ready);
-                Err(match thread.close() {
-                    Ok(()) => Error::other(late),
-                    Err(unreleased) => Error::adapter(late, unreleased),
-                })
+/// Wait for native readiness and close the worker if startup fails.
+pub(super) fn start(
+    deadlines: Deadlines,
+    stop: &Hangup,
+    check: impl FnOnce() -> Result<()> + Send + 'static,
+    capture: impl FnOnce(&Arc<dyn CaptureSink>) -> Result<(), CaptureError> + Send + 'static,
+) -> Result<OwnerThread> {
+    let thread = OwnerThread::spawn(
+        "prysm-capture-device",
+        "video device capture thread",
+        deadlines.release,
+        move |worker| {
+            if let Err(refused) = worker.watch("format query", check) {
+                worker.fail(refused);
+                return Ok(());
             }
-            // The capture has returned, so this release is immediate; an
-            // unconfirmed one is already the failure.
-            Err(failure) => {
-                let _ = thread.close();
-                Err(failure)
+            let sink: Arc<dyn CaptureSink> = Arc::new(Sink(worker.clone()));
+            match capture(&sink) {
+                Ok(()) => Ok(()),
+                Err(error @ CaptureError::Cleanup(_)) => {
+                    let error = failure("video device release is unconfirmed", error);
+                    worker.fail(error.clone());
+                    Err(error)
+                }
+                Err(error) => {
+                    worker.fail(failure("video device capture failed", error));
+                    Ok(())
+                }
             }
-        }
-    }
-
-    /// The frame published and not yet taken.
-    #[cfg(test)]
-    pub(crate) fn pending_frame(&self) -> Option<Frame> {
-        self.thread.peek()
-    }
+        },
+    )?;
+    wait_ready(thread, deadlines.ready, stop)
 }
 
-impl FrameSource for DeviceFrames {
-    fn next_frame(&mut self, timeout: Duration) -> Result<Pull> {
-        self.thread.next_frame(timeout)
-    }
-
-    fn close(self: Box<Self>) -> Result<()> {
-        self.thread.close()
+fn wait_ready(thread: OwnerThread, ready: Duration, stop: &Hangup) -> Result<OwnerThread> {
+    match thread.wait_ready_with_stop(ready, stop) {
+        Ok(true) => Ok(thread),
+        Ok(false) => {
+            let late = format!("video device was not ready within {ready:?}");
+            Err(match thread.close() {
+                Ok(()) => Error::other(late),
+                Err(unreleased) => Error::adapter_escalating(late, unreleased, Escalation::Restart),
+            })
+        }
+        Err(failure) => match thread.close() {
+            Ok(()) => Err(failure),
+            Err(_) if failure.escalation() == Escalation::Restart => Err(failure),
+            Err(unreleased) => Err(Error::adapter_escalating(
+                format!("{failure}; video device release is unconfirmed"),
+                unreleased,
+                Escalation::Restart,
+            )),
+        },
     }
 }

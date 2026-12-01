@@ -11,9 +11,8 @@ It comes in two packages; installing one replaces the other.
 Choose **full** if you do not want another computer. Choose **slim** if you
 already run Prysm on a computer or NAS.
 
-> **Not yet verified on hardware.** Neither package has passed acceptance
-> testing on a TV yet: install, capture, standby and wake, cold boot and
-> removal are still to be tested. Expect rough edges.
+> The full package has been tested on a rooted LG TV with WLED. Cold boot
+> and recovery from a hung capture still need hardware verification.
 
 ## Before you start
 
@@ -48,7 +47,7 @@ packaging/webos/install-ipk.sh root@TV path/to/io.github.ericschaal.prysm-full_V
 
 The helper copies the package to the TV, stops a running Prysm gracefully,
 installs the package through the TV's install service and runs the service
-setup; lighting resumes and your preferences stay. `ares-install` does not work on webOS 10
+setup. Your preferences and settings survive the update. `ares-install` does not work on webOS 10
 ("Unable to exec"); use the helper.
 
 After every install or update the service must be set up again; the helper
@@ -82,8 +81,23 @@ what else changed.
    most setups; **Smooth** updates the lights twice as often and is more work
    for the TV. **Include TV menus** decides whether on-screen menus light the
    LEDs.
-3. Play video. Under **Your lights** on the TV choose **Screen sync**, or turn
-   on Screen sync in the portal.
+3. Play video. Under **Your lights**, press **Power** if the lights are off,
+   then press **Down** to reach the modes. Use **Left** or **Right** to choose
+   **Screen sync** and press **OK**. You can also select Screen sync in the portal.
+
+Putting the TV in standby while Screen sync is on turns the lights off. When you
+wake the TV, Screen sync resumes as soon as capture and WLED are ready. If WLED is receiving another stream, Prysm shows **Live
+stream detected** and leaves it alone. A WLED override also keeps WLED in
+control. If you turned Prysm off before standby, the lights stay off.
+
+On a cold boot or after a package update, Prysm checks WLED. If the lights are
+off, they stay off. Press **Power** to resume the remembered mode. A WLED live override makes **Effects** the remembered mode
+and leaves WLED in control.
+
+With the lights on and no override, an existing stream appears as **Live
+stream detected**. Prysm leaves it alone until you choose a mode. If WLED
+is idle, Prysm resumes the remembered mode when the required devices are
+ready. If WLED hasn’t answered yet, Prysm waits.
 
 The portal stays available while the TV is awake, also with the lights off or
 the app closed. On the TV, the portal also accepts requests from pages that
@@ -112,8 +126,8 @@ keep the TV on a trusted network.
    for example `192.168.1.20` (the port 8787 is added for you), and choose
    **Use this address**; it is saved at once. The TV sends its picture to that
    same address; nothing else needs to be reachable.
-4. Choose **Start capture**, then turn on Screen sync in the portal or on the
-   TV.
+4. On the TV, turn on **Power**, then choose **Screen sync**. Slim connects to
+   the computer automatically. Power resumes your last mode on the next press.
 
 Behind an HTTPS reverse proxy, give the TV the proxy's address, such as
 `https://prysm.example.com`: the picture then travels encrypted. The proxy
@@ -124,8 +138,8 @@ proxy forwards the browser's `Host` header (Caddy and Traefik do; nginx with
 `proxy_set_header Host $host`); a proxy that rewrites it needs Prysm started
 with `--allow-origin https://prysm.example.com` as well.
 
-The TV captures only while the computer's lights are on; otherwise it shows
-**Paused by Prysm**. Picture size, rate, menus and encoding are set in the
+Once connected, the TV captures while the computer requests frames for Screen
+sync. Switching to Effects or turning the lights off releases capture. Picture size, rate, menus and encoding are set in the
 computer's portal, which sends them to the TV on each connection.
 
 If the TV cannot encode the stream, Screen sync stops with the reason. Choose
@@ -139,8 +153,7 @@ the portal. Uncompressed needs about ten times the network.
 - **Start with TV** starts Screen sync (full) or capture (slim) when the TV
   turns on. OK switches it on or off and it is saved at once. Turn it on only
   after you have tested standby, wake and a cold boot.
-- If Screen sync stops and the TV does not try again by itself, choose
-  **Try again** (full package).
+- If Full asks you to **Restart the TV**, restart it with the TV remote. The lighting controls become available when the service recovers. In Slim, a capture failure affects **Screen sync**. You can still turn the lights off or use **WLED effects**.
 - **Service options** has **Set up or repair service**, **View diagnostics**
   and **Remove service setup…**.
 - [Calibrate colours](calibration.md) from the app.

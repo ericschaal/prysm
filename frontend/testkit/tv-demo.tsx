@@ -8,8 +8,8 @@
  * wizard), `noaddress` (slim: no Prysm address saved yet), `hold` (the
  * supervisor answers nothing until `demo.supervisor.release()`: the screen
  * before the first state). Selects at the bottom right put
- * the supervisor in one of its states (a failure with a retry countdown,
- * waiting for video, …) and set or clear the calibration pattern, as the
+ * the supervisor in one of its states (asking after a failure, waiting
+ * for video, …) and set or clear the calibration pattern, as the
  * phone does.
  * Never part of a production build: `index.html` does not load it.
  */
@@ -20,7 +20,12 @@ import type {
   CaptureSettings,
   OutputSettings,
 } from '@prysm/contracts/application';
-import { isEnabled, lunaTvService, type Flavor } from '@prysm/webos-platform';
+import {
+  isEnabled,
+  lunaTvService,
+  type Fix,
+  type Flavor,
+} from '@prysm/webos-platform';
 import type { PortalOptions, TvAppProps } from '@prysm/tv-ui';
 import { fakeApplicationPort } from './application';
 import { fakeTvSupervisor, type FakeChange } from './luna';
@@ -35,16 +40,6 @@ export function runDemo(
   App: (props: Omit<TvAppProps, 'flavor'>) => ReactElement,
 ) {
   const flags = new URLSearchParams(location.search);
-  const supervisor = fakeTvSupervisor({
-    flavor,
-    offline: flags.has('offline'),
-    delayMs: 150,
-    preferences:
-      flavor === 'slim' && !flags.has('noaddress')
-        ? { prysm_address: 'http://192.168.1.20:8787' }
-        : {},
-  });
-  if (flags.has('hold')) supervisor.hold();
   const output = {
     kind: 'wled',
     address: '192.168.1.50',
@@ -57,6 +52,31 @@ export function runDemo(
   const application = fakeApplicationPort<CaptureSettings, OutputSettings>(
     flags.has('nolights') ? { capture } : { capture, output },
   );
+  const supervisor = fakeTvSupervisor({
+    flavor,
+    offline: flags.has('offline'),
+    delayMs: 150,
+    rememberedMode: () =>
+      application.snapshot().control?.remembered ?? 'effects',
+    onTarget: (target) =>
+      void application.client.setTarget(target).catch(console.warn),
+    preferences:
+      flavor === 'slim' && !flags.has('noaddress')
+        ? { prysm_address: 'http://192.168.1.20:8787' }
+        : {},
+  });
+  if (flags.has('hold')) supervisor.hold();
+  const preview = flags.get('preview');
+  if (preview === 'effects' || preview === 'screen_sync') {
+    if (flavor === 'slim' && preview === 'screen_sync')
+      supervisor.publish({
+        enabled: true,
+        worker: { phase: 'running' },
+        capturing: true,
+        fps: 30,
+      });
+    void application.client.setTarget(preview).catch(console.warn);
+  }
   /** What the portal's setup wizard does when it saves (with Save only). */
   const addLights = () =>
     application.publish({
@@ -98,38 +118,43 @@ export function runDemo(
         : application.client,
     probe: () => Promise.resolve(flags.has('refused')),
   };
-  // A worker that starts capturing a moment after it is enabled; the full
-  // worker's engine follows the supervisor's target and reports portal changes.
-  const targetOf = () => {
-    const facts = supervisor.facts();
-    return facts.flavor === 'full' ? facts.target : null;
-  };
-  let sent = targetOf();
-  // The full worker reports its engine's failure, as the real one does.
-  if (flavor === 'full')
-    application.watch((snapshot) => supervisor.report(snapshot));
-  setInterval(() => {
+  if (flavor === 'full') {
+    application.watch((snapshot) => {
+      if (snapshot.target !== 'unknown')
+        supervisor.publish({ target: snapshot.target });
+      supervisor.report(snapshot);
+    });
+  }
+  function updateFrames() {
     const facts = supervisor.facts();
     const capturing =
+      application.snapshot().session.state === 'screen_sync' &&
+      facts.power === 'active' &&
+      facts.video === 'available' &&
       isEnabled(supervisor.state()) &&
       facts.worker.phase === 'running' &&
-      !facts.failure;
+      !facts.problem &&
+      (facts.flavor === 'full' ||
+        (!facts.paused && !facts.refused && !facts.uplink));
     if (facts.capturing !== capturing)
       supervisor.publish({ capturing, fps: capturing ? 30 : null });
-    if (facts.flavor !== 'full') return;
-    const target = application.snapshot().target;
-    if (facts.target !== sent) void application.client.setTarget(facts.target);
-    else if (target !== facts.target && target !== 'unknown')
-      supervisor.publish({
-        target,
-        capturing: target === 'screen_sync',
-        fps: target === 'screen_sync' ? 30 : null,
-      });
-    sent = targetOf();
-  }, 500);
+  }
+  application.watch(updateFrames);
   Object.assign(window, { demo: { supervisor, application, addLights } });
   const root = document.getElementById('root');
   if (!root) throw new Error('Missing TV root.');
+  createRoot(root).render(
+    <App
+      service={lunaTvService(supervisor.bridge)}
+      portal={portal}
+      patterns={patterns}
+      onExit={() => {
+        document.title = 'Prysm (demo: closed)';
+        root.textContent = 'The app would close now; lighting is unchanged.';
+      }}
+    />,
+  );
+  if (flags.has('preview')) return;
   // Calibration: plays the phone's part (choose Calibrate colours on the TV first).
   const phone = document.createElement('select');
   phone.title = 'Demo: the pattern the phone shows';
@@ -147,79 +172,52 @@ export function runDemo(
   };
   document.body.append(phone);
   // The supervisor's states the UI distinguishes, to look at each one.
-  // Lighting (full) or capture (slim) on, in the package's own terms.
-  const on: FakeChange =
-    flavor === 'full' ? { target: 'screen_sync' } : { enabled: true };
+  // No worker: the service asks (full: the modes go to it).
+  const asking = (fix: Fix, message: string): FakeChange => ({
+    worker: {
+      phase: 'asking',
+      problem: { asked: { step: 'ask', fix }, message },
+    },
+  });
   const states: Record<string, FakeChange> = {
     'TV: as it is': {},
-    'TV: failure, retry countdown': {
-      worker: { phase: 'retrying', seconds: 30 },
-      failure: { kind: 'other', message: 'Capture stopped: no video frames' },
-      capturing: false,
-      fps: null,
-    },
+    'TV: asking, try again': asking(
+      'try_again',
+      'again after a restart: worker killed by signal 9',
+    ),
+    'TV: asking, set up': asking('set_up', 'open capture: permission denied'),
+    'TV: asking, restart the TV': asking(
+      'restart_tv',
+      'worker not reaped 8 s after its kill',
+    ),
     // Full: the engine's session failure, which the worker reports (below).
     'TV: failure':
       flavor === 'full'
         ? {}
-        : {
-            failure: {
-              kind: 'other',
-              message: 'Capture stopped: no video frames',
-            },
-            capturing: false,
-            fps: null,
-          },
-    'TV: waiting for video': {
-      ...on,
-      video: 'unavailable',
-      capturing: false,
-      fps: null,
-    },
-    'TV: asleep': { ...on, power: 'asleep', capturing: false },
+        : asking('try_again', 'Capture stopped: no video frames'),
+    'TV: waiting for video': { video: 'unavailable' },
+    'TV: asleep': { power: 'asleep' },
     'TV: stopping': { worker: { phase: 'stopping' } },
     ...(flavor === 'slim'
       ? {
           'TV: waiting for Prysm': {
-            enabled: true,
-            worker: { phase: 'running' },
-            failure: { kind: 'receiver', message: 'Connection refused' },
-            capturing: false,
-            fps: null,
+            uplink: { state: 'waiting', message: 'Connection refused' },
           },
           'TV: paused by Prysm': {
-            enabled: true,
             paused: true,
-            capturing: false,
-            fps: null,
           },
           'TV: encoder failure': {
-            worker: { phase: 'retrying', seconds: 10 },
-            failure: { kind: 'encoder', message: 'Hardware encoder busy' },
-            capturing: false,
-            fps: null,
+            uplink: {
+              state: 'encoder_failed',
+              message: 'Hardware encoder busy',
+            },
           },
           'TV: Prysm of another version': {
-            enabled: true,
-            worker: { phase: 'running' },
-            failure: {
-              kind: 'version',
+            uplink: {
+              state: 'version_differs',
               message:
                 'the capture stream versions differ (Prysm: 7, this end: 6); update the older one',
             },
-            capturing: false,
-            fps: null,
-          },
-          'TV: another TV took over': {
-            enabled: true,
-            worker: { phase: 'running' },
-            failure: {
-              kind: 'replaced',
-              message:
-                'the stream to ws://prysm.local:8787/api/v1/capture/stream failed: another sender replaced this one at Prysm',
-            },
-            capturing: false,
-            fps: null,
           },
         }
       : {}),
@@ -231,44 +229,49 @@ export function runDemo(
     'position:fixed;right:200px;bottom:8px;z-index:1;font:14px sans-serif',
   );
   for (const name of Object.keys(states)) tvState.add(new Option(name, name));
+  let restoreSession: (() => void) | undefined;
   tvState.onchange = () => {
+    restoreSession?.();
+    restoreSession = undefined;
+    const facts = supervisor.facts();
+    const running = facts.flavor === 'full' || facts.enabled;
+    supervisor.publish({
+      problem: null,
+      power: 'active',
+      video: 'available',
+      worker: { phase: running ? 'running' : 'stopped' },
+      capturing: false,
+      fps: null,
+      ...(facts.flavor === 'slim' && {
+        paused: false,
+        uplink: null,
+        refused: false,
+        encoding: null,
+      }),
+      ...states[tvState.value],
+    });
     if (flavor === 'full' && tvState.value === 'TV: failure') {
-      // As on a TV: screen sync asked, then its session failed.
+      const { target, session } = application.snapshot();
+      const captureFailed = target === 'screen_sync';
       application.publish({
-        target: 'screen_sync',
         session: {
           state: 'stopped',
           failure: {
             kind: 'adapter',
-            section: 'capture',
-            message: 'Capture stopped: no video frames',
+            section: captureFailed ? 'capture' : 'output',
+            message: captureFailed
+              ? 'Capture stopped: no video frames'
+              : 'WLED did not answer',
           },
         },
       });
-      return;
+      const failed = application.snapshot().session;
+      restoreSession = () => {
+        if (application.snapshot().session === failed)
+          application.publish({ session });
+      };
     }
-    const change = states[tvState.value];
-    const facts = supervisor.facts();
-    const running = facts.flavor === 'full' || facts.enabled;
-    const back: FakeChange = {
-      failure: null,
-      power: 'active',
-      video: 'available',
-      worker: { phase: running ? 'running' : 'stopped' },
-      ...(facts.flavor === 'slim' ? { paused: false } : {}),
-    };
-    supervisor.publish(change && Object.keys(change).length ? change : back);
+    updateFrames();
   };
   document.body.append(tvState);
-  createRoot(root).render(
-    <App
-      service={lunaTvService(supervisor.bridge)}
-      portal={portal}
-      patterns={patterns}
-      onExit={() => {
-        document.title = 'Prysm (demo: closed)';
-        root.textContent = 'The app would close now; lighting is unchanged.';
-      }}
-    />,
-  );
 }

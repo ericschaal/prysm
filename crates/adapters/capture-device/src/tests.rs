@@ -1,13 +1,23 @@
 use super::*;
-use crate::source::{Capture, CaptureResult, Check, Deadlines, DeviceFrames};
+use crate::source::Deadlines;
 use prysm_capture_device_sys::{CaptureError, CaptureSink};
 use prysm_core::{Frame, PixelFormat};
-use prysm_ports::{AdapterSettings, Error, Registry, Settings, chain};
+use prysm_ports::{
+    AdapterSettings, Error, Escalation, Fix, OwnerThread, Pull, Registry, Settings, chain,
+};
 use prysm_testkit::{eventually, within};
 use std::error::Error as _;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
+
+type CaptureResult = Result<(), CaptureError>;
+type Capture = Box<dyn FnOnce(&Arc<dyn CaptureSink>) -> CaptureResult + Send>;
+type Check = Box<dyn FnOnce() -> Result<()> + Send>;
+
+fn start_worker(check: Check, capture: Capture, deadlines: Deadlines) -> Result<OwnerThread> {
+    source::start(deadlines, &Hangup::default(), check, capture)
+}
 
 const LIMIT: Duration = Duration::from_secs(5);
 const SHORT: Duration = Duration::from_millis(50);
@@ -87,7 +97,7 @@ fn admitted() -> Check {
     Box::new(|| Ok(()))
 }
 
-fn start(capture: Capture, deadlines: Deadlines) -> mpsc::Receiver<Result<DeviceFrames>> {
+fn start(capture: Capture, deadlines: Deadlines) -> mpsc::Receiver<Result<OwnerThread>> {
     start_checked(admitted(), capture, deadlines)
 }
 
@@ -95,23 +105,23 @@ fn start_checked(
     check: Check,
     capture: Capture,
     deadlines: Deadlines,
-) -> mpsc::Receiver<Result<DeviceFrames>> {
+) -> mpsc::Receiver<Result<OwnerThread>> {
     let (done, started) = mpsc::channel();
     thread::spawn(move || {
-        let _ = done.send(DeviceFrames::start(check, capture, deadlines));
+        let _ = done.send(start_worker(check, capture, deadlines));
     });
     started
 }
 
 /// An opened source plus the native capture driving it.
-fn opened() -> (DeviceFrames, Native) {
+fn opened() -> (OwnerThread, Native) {
     let (capture, native) = native();
     let started = start(capture, TEST);
     native.ready();
     (started.recv_timeout(LIMIT).unwrap().unwrap(), native)
 }
 
-fn close(frames: DeviceFrames) -> mpsc::Receiver<Result<()>> {
+fn close(frames: OwnerThread) -> mpsc::Receiver<Result<()>> {
     let (done, closed) = mpsc::channel();
     thread::spawn(move || {
         let _ = done.send(Box::new(frames).close());
@@ -120,7 +130,7 @@ fn close(frames: DeviceFrames) -> mpsc::Receiver<Result<()>> {
 }
 
 /// Close, let the capture stop, and expect certified release.
-fn closes_cleanly(frames: DeviceFrames, native: &Native) {
+fn closes_cleanly(frames: OwnerThread, native: &Native) {
     let closed = close(frames);
     native.wait_stopped();
     native.released();
@@ -134,8 +144,28 @@ fn open_waits_for_readiness_not_frames() {
     assert!(opened.recv_timeout(SHORT).is_err(), "open returned early");
     native.ready();
     let mut frames = opened.recv_timeout(LIMIT).unwrap().unwrap();
-    assert!(frames.next_frame(Duration::ZERO).unwrap().is_idle());
+    assert!(matches!(
+        frames.next_frame(Duration::ZERO).unwrap(),
+        Pull::Quiet
+    ));
     closes_cleanly(frames, &native);
+}
+
+#[test]
+fn cancellation_during_open_waits_for_device_release() {
+    let (capture, native) = native();
+    let stop = Hangup::default();
+    let opening = {
+        let stop = stop.clone();
+        thread::spawn(move || source::start(TEST, &stop, admitted(), capture))
+    };
+    native.sink();
+    stop.cut();
+    native.wait_stopped();
+    assert!(!opening.is_finished());
+    native.released();
+    let failure = opening.join().unwrap().unwrap_err();
+    assert!(failure.cause::<prysm_ports::Stopping>().is_some());
 }
 
 #[test]
@@ -150,6 +180,7 @@ fn open_failure_reports_the_native_cause_after_release() {
         chain(&error),
         "video device capture failed: capture device disconnected: cable unplugged"
     );
+    assert_eq!(error.escalation(), Escalation::FAIL_FAST);
 }
 
 #[test]
@@ -168,6 +199,7 @@ fn a_missing_device_fails_open_naming_it() {
         "video device capture failed: no video capture device at /dev/video0: \
          No such file or directory (os error 2)"
     );
+    assert_eq!(error.escalation(), Escalation::Ask(Fix::ChangeSettings));
 }
 
 /// A refused camera permission fails open as an adapter failure saying what to do.
@@ -187,6 +219,7 @@ fn refused_camera_access_fails_open_with_guidance() {
          starts Prysm (such as Terminal) under System Settings > Privacy & Security > \
          Camera, then restart that app"
     );
+    assert_eq!(error.escalation(), Escalation::Ask(Fix::SetUp));
 }
 
 #[test]
@@ -213,15 +246,33 @@ fn open_timeout_reports_unconfirmed_release() {
         ready: SHORT,
         release: SHORT,
     };
-    let Err(error) = within(LIMIT, move || {
-        DeviceFrames::start(admitted(), capture, deadlines)
-    }) else {
+    let Err(error) = within(LIMIT, move || start_worker(admitted(), capture, deadlines)) else {
         panic!("open must time out");
     };
     assert!(native.stop_requested());
     let text = chain(&error);
     assert!(text.contains("not ready within"), "{text}");
     assert!(text.contains("release is unconfirmed"), "{text}");
+    assert_eq!(error.escalation(), Escalation::Restart);
+}
+
+#[test]
+fn open_timeout_with_a_failed_release_asks_for_a_restart() {
+    let (capture, native) = native();
+    let deadlines = Deadlines {
+        ready: SHORT,
+        release: LIMIT,
+    };
+    let opening = start(capture, deadlines);
+    native.wait_stopped();
+    native.exit(Err(CaptureError::Cleanup(anyhow::anyhow!(
+        "buffer release failed"
+    ))));
+    let Err(error) = opening.recv_timeout(LIMIT).unwrap() else {
+        panic!("open must time out");
+    };
+    assert!(chain(&error).contains("release is unconfirmed"), "{error}");
+    assert_eq!(error.escalation(), Escalation::Restart);
 }
 
 #[test]
@@ -248,9 +299,7 @@ fn a_format_check_that_never_returns_is_bounded_by_the_ready_wait() {
         ready: SHORT,
         release: SHORT,
     };
-    let Err(error) = within(LIMIT, move || {
-        DeviceFrames::start(check, capture, deadlines)
-    }) else {
+    let Err(error) = within(LIMIT, move || start_worker(check, capture, deadlines)) else {
         panic!("open must time out");
     };
     let text = chain(&error);
@@ -261,7 +310,6 @@ fn a_format_check_that_never_returns_is_bounded_by_the_ready_wait() {
 
 #[test]
 fn newest_frame_wins() {
-    // Frames before readiness are already replaced.
     let (capture, native) = native();
     let opening = start(capture, TEST);
     for value in 0..100 {
@@ -278,15 +326,21 @@ fn newest_frame_wins() {
             .as_slice(),
         &[99; 96]
     );
-    assert!(frames.next_frame(Duration::ZERO).unwrap().is_idle());
+    assert!(matches!(
+        frames.next_frame(Duration::ZERO).unwrap(),
+        Pull::Quiet
+    ));
 
-    // An untaken frame is replaced, never queued.
     native.frame(1);
-    assert_eq!(frames.pending_frame().unwrap().as_slice(), &[1; 96]);
+    assert_eq!(frames.peek().unwrap().as_slice(), &[1; 96]);
     native.frame(2);
-    let newest = frames.next_frame(LIMIT).unwrap().into_frame().unwrap();
+    let source: &mut dyn FrameSource = &mut frames;
+    let newest = source.next_frame(LIMIT).unwrap().into_frame().unwrap();
     assert_eq!(newest.as_slice(), &[2; 96]);
-    assert!(frames.next_frame(Duration::ZERO).unwrap().is_idle());
+    assert!(matches!(
+        frames.next_frame(Duration::ZERO).unwrap(),
+        Pull::Quiet
+    ));
 
     closes_cleanly(frames, &native);
 }
@@ -295,7 +349,7 @@ fn newest_frame_wins() {
 fn timeout_returns_none() {
     let (mut frames, native) = opened();
     let started = Instant::now();
-    assert!(frames.next_frame(SHORT).unwrap().is_idle());
+    assert!(matches!(frames.next_frame(SHORT).unwrap(), Pull::Quiet));
     assert!(started.elapsed() >= SHORT);
     closes_cleanly(frames, &native);
 }
@@ -305,9 +359,7 @@ fn native_failure_propagates_and_release_is_still_certified() {
     let (mut frames, native) = opened();
     native.frame(1);
     native.exit(Err(disconnected()));
-    // A published failure also stops the sink.
     native.wait_stopped();
-    // The failure fences the frame that was never taken.
     let error = frames.next_frame(Duration::ZERO).unwrap_err();
     assert_eq!(
         chain(&error),
@@ -379,6 +431,7 @@ fn close_reports_failed_release() {
         chain(&error),
         "video device release is unconfirmed: native capture cleanup failed: buffer release failed: buffer release failed"
     );
+    assert_eq!(error.escalation(), Escalation::Restart);
 }
 
 #[test]
@@ -493,10 +546,8 @@ fn candidates_fill_a_valid_device() {
             serde_json::from_value(candidate.fields.clone().into()).unwrap();
         assert_eq!(settings.validate(), Ok(()), "{candidate:?}");
         assert_eq!(candidate.detail.as_deref(), Some(settings.device.as_str()));
-        // A device found answers for its formats, and open refuses a size
-        // none has before starting anything.
         assert!(
-            matches!(DeviceSource.modes(&settings), Modes::Known(_)),
+            matches!(DeviceSource.modes(&settings), Modes::Known { .. }),
             "{candidate:?}"
         );
         let odd = DeviceSettings {

@@ -7,7 +7,6 @@ use prysm_webos_service::launcher::ProcessLauncher;
 use prysm_webos_service::machine::Spec;
 use prysm_webos_service::preferences::MemoryStore;
 use prysm_webos_service::service::{Bus, Config, Service, Watch};
-use prysm_webos_service::state::Flavor;
 use serde_json::Value;
 use std::io::{ErrorKind, Read};
 use std::os::unix::fs::PermissionsExt;
@@ -110,7 +109,6 @@ fn until(
 fn supervises_a_real_child_process() {
     let dir = tempfile::tempdir().unwrap();
     let config = Config {
-        flavor: Flavor::Full,
         app_id: APP_ID.into(),
         program: worker(dir.path()),
         spec: Spec::Full {
@@ -152,7 +150,10 @@ fn supervises_a_real_child_process() {
         })
     });
     let log = bus.0.last().unwrap()["log"].clone();
-    assert!(log[0].as_str().unwrap().contains("--target off"), "{log}");
+    assert!(
+        log[0].as_str().unwrap().contains("--listen 0.0.0.0:8787"),
+        "{log}"
+    );
 
     service.power(&mut bus, r#"{"state":"Active Standby"}"#, Instant::now());
     until(&mut service, &mut bus, &woken, |bus, _| {
@@ -160,7 +161,6 @@ fn supervises_a_real_child_process() {
             .last()
             .is_some_and(|state| state["worker"]["phase"] == "stopped")
     });
-    // The next worker starts with the remembered target.
     service.power(&mut bus, r#"{"state":"Active"}"#, Instant::now());
     until(&mut service, &mut bus, &woken, |bus, _| {
         bus.0.last().is_some_and(|state| {
@@ -168,7 +168,9 @@ fn supervises_a_real_child_process() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|line| line.as_str().unwrap().contains("--target screen_sync"))
+                .filter(|line| line.as_str().unwrap().starts_with("args: "))
+                .count()
+                == 2
         })
     });
     service.shutdown(&mut bus, Instant::now());

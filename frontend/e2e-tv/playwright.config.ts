@@ -32,6 +32,11 @@ export default defineConfig({
   },
   projects: [
     {
+      name: 'tv-webkit-pointer',
+      testMatch: 'pointer.spec.ts',
+      use: devices['Desktop Safari'],
+    },
+    {
       name: 'tv-chromium',
       use: {
         ...devices['Desktop Chrome'],

@@ -1,14 +1,8 @@
-import type {
-  Calibration,
-  CorrectionControls,
-  PrimaryControls,
-} from '@prysm/contracts/application';
+import type { Calibration } from '@prysm/contracts/application';
 
-/**
- * From the generated schemas: `Processing.calibrations` `maxItems`
- * (`MAX_CALIBRATIONS`) and `Calibration.name` `maxLength` (characters).
- */
-export const calibrationLimits = { count: 32, name: 64 } as const;
+import { calibrationLimits } from '@prysm/contracts/constants';
+
+export { calibrationLimits, noCorrection } from '@prysm/contracts/constants';
 
 const control = { min: -100, max: 100, step: 1 } as const;
 /** Each white control, from the generated `CorrectionControls` schema. */
@@ -21,16 +15,6 @@ export const correctionLimits = {
 export const primaryLimits = { hue: control, strength: control } as const;
 
 export type Primary = 'red' | 'green' | 'blue';
-
-const unchanged: PrimaryControls = { hue: 0, strength: 0 };
-export const noCorrection: CorrectionControls = {
-  warmth: 0,
-  tint: 0,
-  midtones: 0,
-  red: unchanged,
-  green: unchanged,
-  blue: unchanged,
-};
 
 /**
  * A new random id (UUID v4). `crypto.randomUUID` needs a secure context,

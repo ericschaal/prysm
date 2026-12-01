@@ -40,9 +40,11 @@ const _: () = assert!(
 );
 
 fn main() -> ExitCode {
-    // stdout carries the supervisor protocol; log lines go to stderr only.
+    // First: until fd 1 points at stderr, anything that prints reaches the
+    // supervisor's event stream.
+    let stdio = worker::take_stdio(NAME);
     logging::init(NAME, Logs::Stderr);
-    worker::main(NAME, worker::args::<FullArgs>(NAME, ABOUT), run)
+    worker::main(NAME, stdio, worker::args::<FullArgs>(NAME, ABOUT), run)
 }
 
 async fn run(args: FullArgs, link: Link) -> Result<()> {
@@ -61,10 +63,10 @@ async fn run(args: FullArgs, link: Link) -> Result<()> {
     let video = VideoSignal::default();
     let stopped = link.stop.stopped();
     adapters(Prysm::builder(SettingsFile::new(&args.settings)), &video)
+        .startup(args.startup)
         .surface(EngineLink::new(
             link,
             video,
-            args.target,
             Box::new(move || lan_url(address)),
         ))
         // The TV app is a `file://` page (`Origin: null`); it needs CORS. A

@@ -21,6 +21,22 @@ export const arrows = [
   'ArrowRight',
 ] as const;
 
+/** Select screen sync from the initial Off state of the WLED demo. */
+export async function startScreenSync(page: Page) {
+  await press(page, 'Enter');
+  await expect(page.locator('#light-power')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await press(page, 'ArrowDown');
+  await pressUntil(page, 'ArrowLeft', 'mode-screen_sync');
+  await press(page, 'Enter');
+  await expect(page.locator('#mode-screen_sync')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+}
+
 /** The keys pressed on each page, named in failure messages. */
 const pressed = new WeakMap<Page, string[]>();
 const history = (page: Page) => {
@@ -54,7 +70,7 @@ export async function openTv(
   await expectFocus(page);
 }
 
-/** Until no finite animation or transition runs (focus lift, dialog arrival). */
+/** Wait until visual transitions have settled. */
 export async function settled(page: Page) {
   await page.waitForFunction(() =>
     document
@@ -113,8 +129,7 @@ export function focusedId(page: Page): Promise<string> {
 
 /**
  * One control has focus; it is visible (on top at its centre), inside the
- * viewport as drawn, inside tv.css's safe area (`--safe-x`, `--safe-y`) as
- * laid out (the focus lift may scale it a little beyond, by design), and it
+ * viewport and inside the TV safe area. It
  * has a visible focus indicator: a ring (outline or box shadow) that it does
  * not have without focus.
  */
@@ -152,18 +167,7 @@ export async function expectFocus(page: Page) {
       out.push(
         `${name} is covered at its centre by ${hit ? hit.id || hit.className || hit.tagName : 'nothing'}`,
       );
-    // The layout box: the element's own scale undone around its origin.
-    const style = getComputedStyle(active);
-    const matrix = new DOMMatrixReadOnly(
-      style.transform === 'none' ? undefined : style.transform,
-    );
-    const [ox = 0, oy = 0] = style.transformOrigin
-      .split(' ')
-      .map((value) => parseFloat(value));
-    const left = rect.left - ox * (1 - matrix.a);
-    const top = rect.top - oy * (1 - matrix.d);
-    const right = left + rect.width / matrix.a;
-    const bottom = top + rect.height / matrix.d;
+    const { left, top, right, bottom } = rect;
     const probe = document.createElement('div');
     probe.style.cssText =
       'position:fixed;width:var(--safe-x);height:var(--safe-y);visibility:hidden';
@@ -328,11 +332,7 @@ export interface Box {
   height: number;
 }
 
-/**
- * The layout box of the first element matching each selector, or `null` for
- * none. Offsets, not drawn rectangles: transforms (the focus lift, the
- * screen's arrival) do not move the layout.
- */
+/** On-screen bounds, including any sizing applied by focus or selection. */
 export function layoutBoxes(
   page: Page,
   selectors: string[],
@@ -345,21 +345,8 @@ export function layoutBoxes(
         boxes[selector] = null;
         continue;
       }
-      let [left, top] = [0, 0];
-      for (
-        let at: HTMLElement | null = element;
-        at;
-        at = at.offsetParent as HTMLElement | null
-      ) {
-        left += at.offsetLeft;
-        top += at.offsetTop;
-      }
-      boxes[selector] = {
-        left,
-        top,
-        width: element.offsetWidth,
-        height: element.offsetHeight,
-      };
+      const { left, top, width, height } = element.getBoundingClientRect();
+      boxes[selector] = { left, top, width, height };
     }
     return boxes;
   }, selectors);

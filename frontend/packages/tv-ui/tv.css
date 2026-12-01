@@ -1,41 +1,3 @@
-/*
- * Prysm on the TV: a calm 10-foot screen for the living room, driven by the
- * remote. One focal point: what the lights do, in plain words, and the one
- * action. Everything else is quiet.
- *
- * 1rem = 1.5625vw: 30 px at 1920 × 1080, 20 px at 1280 × 720, so the layout
- * is the same at every TV resolution. Content stays inside a 5% overscan
- * margin (LG asks for at least 20 px). Four type sizes: display, title, body
- * (30 px at 1080p) and small (27 px), the sizes of LG's own TV apps
- * (Sandstone body and small body); LG's floor is 20 px. Every control is at
- * least --hit tall (78 px; LG recommends 75 px at 1080p).
- *
- * webOS TV rules followed here: one focused control at a time, always
- * visible and told apart at a glance (light fill, dark text, ring, lift);
- * disabled controls dimmed, never only recoloured; controls that look like
- * controls before they have focus (every control has a fill at rest, and
- * nothing else does); no pure white fields (the QR codes sit on the light --fg).
- *
- * Rhythm: spacing only from the --space scale, radii only from the --radius
- * scale; both columns start with a small label on the same line.
- *
- * Chromium 53 (webOS 4): flexbox without gap, custom properties (never in
- * media queries or keyframes), transforms, transitions, keyframes, gradients.
- * No grid, :focus-visible, :is(), clamp(), inset, aspect-ratio or rgb(… / a).
- *
- * Motion: only opacity and transform. Focus moves in 120 ms; screens and
- * dialogs arrive in 260 ms; the lights coming on fade the glow in over
- * 520 ms. The one repeating animation is the small live dot. Nothing is
- * drawn or animated over a calibration pattern; reduced motion stops all.
- *
- * Nothing moves between states: the headline, its one line of detail, the
- * quiet line under it and the lights' message each keep their space.
- *
- * Colour roles share their names and dark values with the web portal
- * (packages/web-portal/tokens.css). Glow appears only where light is the
- * message: behind the status while screen sync runs.
- */
-
 /* ---- Tokens ---- */
 :root {
   color-scheme: dark;
@@ -47,16 +9,9 @@
   --bg: 11, 12, 17;
   --fg: 236, 237, 243;
   --accent: 91, 71, 213;
-  --ok: 79, 209, 181;
   --alert: 255, 143, 122;
-  /* Light art: the glow behind the status while screen sync runs. */
-  --glow-1: 123, 102, 255;
-  --glow-2: 214, 91, 192;
-  --glow-3: 62, 195, 235;
-  /* Disabled: dimmed as a whole, never only recoloured. */
   --disabled-opacity: 0.42;
 
-  /* Type: the portal’s five names on this rem (30 px at 1080p); small is LG’s small body. */
   --font:
     'LG Smart UI', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
     Roboto, sans-serif;
@@ -65,13 +20,11 @@
   --text-body: 1rem;
   --text-title: 1.25rem;
   --text-display: 2rem;
-  --text-hero: 2.6rem;
   --weight-regular: 400;
   --weight-strong: 600;
   --leading-tight: 1.2;
   --leading: 1.4;
 
-  /* Spacing: the portal’s eight steps. */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -79,23 +32,15 @@
   --space-5: 1.5rem;
   --space-6: 2rem;
   --space-7: 3rem;
-  --space-8: 4rem;
   /* LG’s overscan margin, not a step of the scale. */
   --safe-x: 5vw;
   --safe-y: 5vh;
 
-  /* Size: the portal’s radii, touch target and measure. */
   --radius-1: 0.5rem;
   --radius-2: 1rem;
   --hit: 2.75rem;
   --measure: 40rem;
-  /* The left column’s controls (primary, modes) share one width. */
-  --control-width: 28rem;
-
-  --duration-fast: 120ms;
-  --duration: 260ms;
-  --duration-bloom: 520ms;
-  --ease-out: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --line: rgba(var(--fg), 0.12);
 
   font-family: var(--font);
   font-size: 1.5625vw;
@@ -115,8 +60,8 @@ body {
 [hidden] {
   display: none !important;
 }
-/* Read out, not shown. */
-.visually-hidden {
+.visually-hidden,
+.setting[role='switch'] .setting-value {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -150,89 +95,51 @@ button {
   font-size: var(--text-body);
   text-align: left;
   cursor: pointer;
-  transition: transform var(--duration-fast) var(--ease-out);
 }
-/* Focus is the remote's cursor: a light fill, an accent ring and a lift. */
-button:focus,
-.mode[aria-pressed='true']:focus {
-  outline: none;
-  background: rgb(var(--fg));
-  color: rgb(var(--bg));
-  box-shadow: 0 0 0 0.1rem rgb(var(--accent));
-  transform: scale(1.03);
+button:focus {
+  outline: 0.12rem solid #b4aaff;
+  outline-offset: 0.13rem;
 }
-/*
- * Rows and the primary lift from their left edge, so the column keeps one
- * straight edge while focus moves; the segments and centred answers lift
- * from their centre.
- */
-.primary,
-.setting,
-.choice {
-  -webkit-transform-origin: 0 50%;
-  transform-origin: 0 50%;
-}
-/* Unavailable: dimmed as a whole, so it reads as off from the sofa. */
 button:disabled {
   cursor: default;
   opacity: var(--disabled-opacity);
 }
 
 /* ---- Layout ---- */
-/* The light on the wall: it blooms behind the status while screen sync runs. */
-.tv::before {
-  content: '';
+.modal,
+.calibration {
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
   left: 0;
-  background:
-    radial-gradient(
-      ellipse at 18% 34%,
-      rgba(var(--glow-1), 0.2),
-      rgba(var(--glow-1), 0) 50%
-    ),
-    radial-gradient(
-      ellipse at 6% 78%,
-      rgba(var(--glow-2), 0.12),
-      rgba(var(--glow-2), 0) 45%
-    ),
-    radial-gradient(
-      ellipse at 42% 8%,
-      rgba(var(--glow-3), 0.1),
-      rgba(var(--glow-3), 0) 45%
-    );
-  opacity: 0;
-  pointer-events: none;
-  /* Opacity only: a scaled full-screen layer shows its edges while it fades. */
-  transition: opacity var(--duration-bloom) var(--ease-out);
 }
-.tv.ready::before {
-  opacity: 1;
-}
-/* Above the glow. */
 #app {
   position: relative;
   display: flex;
   flex-direction: column;
   height: 100vh;
   padding: var(--safe-y) var(--safe-x);
-  animation: arrive var(--duration) var(--ease-out) backwards;
 }
 .header {
   display: flex;
   align-items: center;
-  margin-bottom: var(--space-5);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: var(--space-6);
 }
-.logo {
+.brand-mark {
   width: 1.2rem;
   height: 1.2rem;
   margin-right: var(--space-2);
   fill: none;
-  stroke: rgba(var(--fg), 0.72);
+  stroke: rgb(var(--fg));
   stroke-width: 2;
   stroke-linejoin: round;
+}
+.brand-ray {
+  stroke: rgb(var(--accent));
+  stroke-width: 1.5;
 }
 .brand {
   font-size: var(--text-title);
@@ -254,7 +161,7 @@ button:disabled {
   display: flex;
   align-items: stretch;
 }
-/* Columns scroll when they must; the padding leaves room for the focus lift. */
+/* The padding around each scrollable column leaves room for the focus outline. */
 .column {
   min-width: 0;
   overflow-y: auto;
@@ -266,99 +173,90 @@ button:disabled {
 }
 .column[data-column='settings'] {
   flex: 1;
-  margin-left: var(--space-7);
+  margin-left: var(--space-5);
 }
 
-/* ---- Status: the focal point ---- */
-.section-label {
-  display: flex;
-  align-items: center;
-  color: rgba(var(--fg), 0.6);
-  font-size: var(--text-small);
-}
-.status-dot {
+.light-panel {
   position: relative;
-  flex-shrink: 0;
-  width: 0.55rem;
-  height: 0.55rem;
-  margin-right: var(--space-2);
-  border-radius: 50%;
-  background: rgba(var(--fg), 0.6);
+  display: flex;
+  flex-direction: column;
+  min-height: 16.75rem;
+  padding: var(--space-5);
+  border-radius: var(--radius-2);
+  background: #16171e;
 }
-.ready .status-dot {
-  background: rgb(var(--ok));
+.light-panel[data-palette='sync'],
+.light-panel[data-palette='screen_sync'] {
+  background:
+    radial-gradient(
+      ellipse at 12% 0%,
+      rgba(36, 160, 159, 0.5),
+      transparent 65%
+    ),
+    radial-gradient(
+      ellipse at 80% 8%,
+      rgba(96, 79, 174, 0.56),
+      transparent 69%
+    ),
+    #172039;
 }
-.attention .status-dot {
-  background: rgb(var(--alert));
+.light-panel[data-palette='effects'] {
+  background:
+    radial-gradient(
+      ellipse at 17% 0%,
+      rgba(195, 133, 81, 0.48),
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse at 75% 30%,
+      rgba(171, 80, 141, 0.46),
+      transparent 62%
+    ),
+    radial-gradient(ellipse at 52% 80%, #483464, transparent 68%), #201c25;
 }
-/* Live: a ring leaves the dot every few seconds while frames flow. */
-.ready .status-dot::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  border-radius: 50%;
-  background: rgb(var(--ok));
-  animation: live 2.8s ease-out infinite;
+.light-panel[data-palette='error'] {
+  background:
+    radial-gradient(
+      ellipse at 13% 0%,
+      rgba(176, 22, 63, 0.72),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse at 84% 18%,
+      rgba(224, 81, 110, 0.36),
+      transparent 66%
+    ),
+    #2a141d;
 }
-/* One line each: the copy is written to fit; the ellipsis is only a guard. */
-.overview h1,
-.description,
-.meta {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.section-label {
+  color: rgba(var(--fg), 0.72);
+  font-size: var(--text-small);
+  letter-spacing: 0.075em;
+  text-transform: uppercase;
+  font-weight: var(--weight-strong);
 }
 .overview h1 {
-  margin-top: var(--space-3);
-  font-size: var(--text-hero);
-  font-weight: var(--weight-strong);
+  max-width: calc(100% - 4.25rem);
+  margin-top: var(--space-2);
+  font-size: 1.85rem;
   line-height: var(--leading-tight);
-  letter-spacing: -0.03em;
-  animation: rise var(--duration) var(--ease-out) backwards;
+  font-weight: var(--weight-strong);
+  letter-spacing: -0.035em;
+}
+.overview h1.power-title {
+  font-size: 3.65rem;
+  line-height: 1.05;
 }
 .description {
   margin-top: var(--space-2);
-  color: rgba(var(--fg), 0.72);
-  font-size: var(--text-body);
-  line-height: var(--leading);
+  color: rgba(var(--fg), 0.8);
 }
-/* The quiet line: a countdown or the frame rate, else empty but kept. */
-.meta {
-  margin-top: var(--space-2);
-  color: rgba(var(--fg), 0.6);
-  font-size: var(--text-small);
-  font-variant-numeric: tabular-nums;
-  line-height: var(--leading);
+.description:empty {
+  display: none;
 }
-/* The time left until the restart, before its words. */
-.retry-bar {
-  display: inline-block;
-  width: 6rem;
-  height: 0.12rem;
-  margin-right: var(--space-3);
-  border-radius: 0.06rem;
-  background: rgb(var(--alert));
-  vertical-align: middle;
-  transform-origin: 0 50%;
-  animation: countdown linear forwards;
-}
-/*
- * ---- Controls ----
- * Three kinds, each with one resting shape that focus lights up in place:
- * the primary action (accent fill), tonal buttons and list rows (a dark
- * fill one step above their ground), and the lighting modes (a segmented
- * track). Anything with a fill can be pressed; information sits on the
- * background without one.
- */
-/* Full without a task: the button's box, empty, so the lights never move. */
-.primary,
-.primary-slot {
-  width: var(--control-width);
-  min-height: calc(var(--hit) + var(--space-1));
-  margin-top: var(--space-5);
+.overview .card-action {
+  margin-left: calc(-1 * var(--space-2));
+  margin-top: var(--space-3);
 }
 .primary {
   background: rgb(var(--accent));
@@ -366,10 +264,6 @@ button:disabled {
   font-weight: var(--weight-strong);
   text-align: center;
 }
-/*
- * Its words still matter while it waits ("Please wait…"): grey, not faded.
- * Waiting it stays focusable (busy), so focus does not jump away and back.
- */
 .primary:disabled,
 .primary[aria-busy='true']:not(:focus) {
   background: rgba(var(--fg), 0.08);
@@ -386,109 +280,98 @@ button:disabled {
 .danger {
   color: rgb(var(--alert));
 }
-/* Focus wins over every resting colour: dark text on the light fill. */
-.tonal:focus {
-  color: rgb(var(--bg));
-}
-.danger:focus {
-  background: rgb(var(--alert));
-  color: rgb(var(--bg));
-  box-shadow: 0 0 0 0.1rem rgb(var(--alert));
-}
-
-/* ---- Your lights: the main control, a segmented track ---- */
-/*
- * Right under the status: the status line, its quiet line, then the
- * service's one button (in the full package often only its reserved place)
- * and the lights, each step the same --space-6 apart.
- */
 .lighting {
-  margin-top: var(--space-5);
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
 }
-.card-title {
-  color: rgba(var(--fg), 0.6);
-  font-size: var(--text-small);
+.light-power {
+  position: absolute;
+  top: 2.9rem;
+  right: var(--space-5);
+  width: 3.25rem;
+  height: 3.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid rgba(var(--fg), 0.32);
+  border-radius: 50%;
+  background: rgba(var(--fg), 0.06);
+}
+.light-power[aria-pressed='true'] {
+  background: #dfdff0;
+  color: rgb(var(--bg));
+}
+.light-power svg,
+.mode-icon {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.light-power svg {
+  width: 1.45rem;
+  height: 1.45rem;
 }
 .modes {
   display: flex;
-  width: var(--control-width);
-  margin-top: var(--space-3);
-  padding: var(--space-1);
-  border-radius: var(--radius-1);
-  background: rgba(var(--fg), 0.08);
+  margin-top: var(--space-4);
 }
 .mode {
-  position: relative;
+  display: flex;
+  align-items: center;
   flex: 1;
   min-width: 0;
-  min-height: var(--hit);
-  padding: var(--space-1) var(--space-3);
-  border-radius: calc(var(--radius-1) - var(--space-1));
-  color: rgba(var(--fg), 0.72);
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.mode + .mode {
-  margin-left: var(--space-1);
-}
-/*
- * The three states never share a look: chosen is an accent tint with bold
- * words and a dot; focused is the light fill (with the dot, now accent, when
- * it is also the chosen one); unavailable is dimmed.
- */
-.mode[aria-pressed='true'] {
-  background: rgba(var(--accent), 0.5);
-  color: rgb(var(--fg));
+  min-height: 3.25rem;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid rgba(var(--fg), 0.23);
+  border-radius: 0.72rem;
+  background: rgba(var(--fg), 0.025);
+  color: rgba(var(--fg), 0.78);
   font-weight: var(--weight-strong);
 }
-.mode[aria-pressed='true']::before {
-  content: '';
-  display: inline-block;
-  width: 0.4rem;
-  height: 0.4rem;
-  margin: 0 var(--space-2) 0.12rem 0;
-  border-radius: 50%;
-  background: rgb(var(--fg));
-  vertical-align: middle;
+.mode-icon {
+  margin-right: var(--space-2);
 }
-.mode:focus {
-  transform: scale(1.05);
+.mode + .mode {
+  margin-left: var(--space-2);
 }
-.mode[aria-pressed='true']:focus::before {
-  background: rgb(var(--accent));
+.mode[aria-pressed='true'] {
+  background: linear-gradient(115deg, #b6e2dd, #cecaec);
+  border-color: transparent;
+  color: rgb(var(--bg));
 }
-/* Only what the chosen mode does not say; two lines kept, at most two used. */
-.lighting-status {
-  position: relative;
-  width: var(--control-width);
-  height: 2.8em;
-  margin-top: var(--space-3);
-  overflow: hidden;
-  color: rgba(var(--fg), 0.72);
+#mode-effects[aria-pressed='true'] {
+  background: linear-gradient(115deg, #f0d3c5, #d9c8ee 67%, #e9c3d9);
+}
+.lighting-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.card-action {
+  padding: 0 var(--space-2);
+  color: rgb(var(--fg));
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  font-weight: var(--weight-strong);
   font-size: var(--text-small);
-  line-height: var(--leading);
 }
-/* A problem: calm, a small amber mark beside plain words. */
-.lighting.attention .lighting-status {
-  padding-left: var(--space-4);
+.card-action:disabled {
+  text-decoration: none;
 }
-.lighting.attention .lighting-status::before {
-  content: '';
-  position: absolute;
-  top: 0.5em;
-  left: 0;
-  width: 0.4rem;
-  height: 0.4rem;
-  border-radius: 50%;
-  background: rgb(var(--alert));
+.lighting-feedback .card-action {
+  margin-left: var(--space-1);
 }
-
-/*
- * First run, no lights yet: the portal's QR code, large, in the modes'
- * place. Information, so no fill of its own; the code sits on its paper.
- */
+.lighting-status {
+  color: rgba(var(--fg), 0.85);
+  font-size: var(--text-small);
+}
 .setup-lights {
   display: flex;
   align-items: center;
@@ -501,10 +384,8 @@ button:disabled {
   margin-right: var(--space-5);
   border-radius: var(--radius-1);
 }
-.setup-qr rect {
-  fill: rgb(var(--fg));
-}
-.setup-text {
+.setup-text,
+.portal-text {
   min-width: 0;
   color: rgba(var(--fg), 0.6);
   font-size: var(--text-small);
@@ -516,76 +397,74 @@ button:disabled {
   color: rgb(var(--fg));
   font-size: var(--text-body);
 }
-.setup-text code {
+.setup-text code,
+.portal-text code {
   display: block;
-  margin: var(--space-2) 0;
   color: rgb(var(--fg));
+  line-height: var(--leading-tight);
+}
+.setup-text code {
+  margin: var(--space-2) 0;
   font-size: var(--text-title);
   font-weight: var(--weight-strong);
-  line-height: var(--leading-tight);
 }
 
 /* ---- Secondary column: the portal (information) and the settings (a list) ---- */
 .portal-address {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
 }
-/* No address yet: its place is kept, with nothing in it to read or scan. */
 .portal-address.empty {
   visibility: hidden;
 }
 .portal-qr {
   flex-shrink: 0;
-  width: 4.6rem;
-  height: 4.6rem;
+  width: 4rem;
+  height: 4rem;
   margin-right: var(--space-4);
   border-radius: calc(var(--radius-1) - var(--space-1));
 }
-/* Paper, not a white field: the quiet zone takes the paper colour too. */
+.setup-qr rect,
 .portal-qr rect,
 .qr rect {
   fill: rgb(var(--fg));
 }
-.portal-text {
-  min-width: 0;
-  color: rgba(var(--fg), 0.6);
-  font-size: var(--text-small);
-  line-height: var(--leading);
-  word-wrap: break-word;
-}
 .portal-text code {
-  display: block;
   margin: var(--space-2) 0 var(--space-1);
-  color: rgb(var(--fg));
   font-size: var(--text-body);
-  line-height: var(--leading-tight);
-}
-.settings:first-child {
-  margin-top: 0;
-}
-.settings {
-  margin-top: var(--space-6);
 }
 .setting-list {
   margin-top: var(--space-3);
+  border-radius: var(--radius-1);
+  background: rgba(var(--fg), 0.065);
 }
-/*
- * A row at rest: one height, label on the left, its value quieter on the
- * right, then what OK does: a chevron opens something, a switch flips.
- */
 .setting {
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: var(--hit);
-  padding: 0 var(--space-5);
-  background: rgba(var(--fg), 0.08);
+  padding: 0 var(--space-4);
+  border-radius: 0;
+}
+.setting:first-child {
+  border-radius: var(--radius-1) var(--radius-1) 0 0;
+}
+.setting:last-child {
+  border-radius: 0 0 var(--radius-1) var(--radius-1);
 }
 .setting + .setting {
-  margin-top: var(--space-2);
+  border-top: 1px solid var(--line);
 }
 .setting:focus {
-  transform: scale(1.02);
+  position: relative;
+  z-index: 1;
+  border-radius: var(--radius-1);
+}
+
+.choice + .choice {
+  margin-top: var(--space-2);
 }
 .setting-label {
   flex: 1;
@@ -605,19 +484,10 @@ button:disabled {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.setting:focus .setting-value {
-  color: rgba(var(--bg), 0.7);
-}
 /* A switch says On or Off by itself; the words are kept for screen readers. */
 .setting[role='switch'] .setting-value {
-  position: absolute;
-  width: 1px;
-  height: 1px;
   margin: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
 }
-/* Drawn, not a glyph: the TV's font may not have one. */
 .chevron {
   flex-shrink: 0;
   width: 0.45rem;
@@ -626,9 +496,6 @@ button:disabled {
   border-top: 0.12rem solid rgba(var(--fg), 0.6);
   border-right: 0.12rem solid rgba(var(--fg), 0.6);
   transform: rotate(45deg);
-}
-.setting:focus .chevron {
-  border-color: rgba(var(--bg), 0.7);
 }
 .switch {
   position: relative;
@@ -649,7 +516,6 @@ button:disabled {
   height: 0.8rem;
   border-radius: 50%;
   background: rgba(var(--fg), 0.6);
-  transition: transform var(--duration-fast) var(--ease-out);
 }
 .setting[aria-checked='true'] .switch {
   background: rgb(var(--accent));
@@ -658,18 +524,6 @@ button:disabled {
 .setting[aria-checked='true'] .switch::after {
   background: rgb(var(--fg));
   transform: translateX(0.9rem);
-}
-.setting:focus .switch {
-  background: rgba(var(--bg), 0.25);
-}
-.setting:focus .switch::after {
-  background: rgba(var(--bg), 0.7);
-}
-.setting[aria-checked='true']:focus .switch {
-  background: rgb(var(--accent));
-}
-.setting[aria-checked='true']:focus .switch::after {
-  background: rgb(var(--fg));
 }
 .setting:disabled .chevron,
 .setting:disabled .switch {
@@ -686,12 +540,11 @@ button:disabled {
 .notice.error {
   color: rgb(var(--alert));
 }
-/* Two lines of room are always kept for a message, so nothing above moves when one comes. */
 .key-help {
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  height: 3.3rem;
+  height: 2.5rem;
   margin-top: var(--space-4);
   padding-top: var(--space-3);
   border-top: 1px solid rgba(var(--fg), 0.08);
@@ -706,7 +559,6 @@ button:disabled {
   color: rgba(var(--fg), 0.72);
   font-weight: var(--weight-strong);
 }
-/* The latest message sits in the key-help line, right aligned. */
 #notice {
   flex: 1;
   min-width: 0;
@@ -722,17 +574,11 @@ button:disabled {
   align-items: flex-start;
 }
 .modal {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: var(--safe-y) var(--safe-x);
   background: rgba(var(--bg), 0.85);
-  animation: fade var(--duration) var(--ease-out) backwards;
 }
 .dialog {
   width: var(--measure);
@@ -741,11 +587,9 @@ button:disabled {
   overflow-y: auto;
   padding: var(--space-6);
   border-radius: var(--radius-2);
-  /* Opaque: one surface step laid over the background, never the page through it. */
   background:
     linear-gradient(rgba(var(--fg), 0.08), rgba(var(--fg), 0.08)),
     rgb(var(--bg));
-  animation: arrive var(--duration) var(--ease-out) backwards;
 }
 .dialog h2 {
   font-size: var(--text-title);
@@ -764,18 +608,10 @@ button:disabled {
 #dialog-body:empty {
   display: none;
 }
-/* A list choice: a row with a line of detail. */
 .choice {
-  display: block;
   width: 100%;
   padding: var(--space-3) var(--space-5);
   background: rgba(var(--fg), 0.12);
-}
-.choice + .choice {
-  margin-top: var(--space-2);
-}
-.choice:focus {
-  transform: scale(1.02);
 }
 .choice-name,
 .choice-detail {
@@ -786,10 +622,6 @@ button:disabled {
   color: rgba(var(--fg), 0.6);
   font-size: var(--text-small);
 }
-.choice:focus .choice-detail {
-  color: rgba(var(--bg), 0.7);
-}
-/* The answers along the bottom, centred; the dialog's way out is one of them. */
 .dialog-actions {
   display: flex;
   justify-content: center;
@@ -851,19 +683,9 @@ button:disabled {
   overflow-y: auto;
 }
 
-/* Pressed: the control sinks under OK. */
-button:active {
-  transform: scale(0.97);
-}
-
 /* ---- Calibration ---- */
 /* The pattern is the whole screen, alone: no overlay, no motion, no cursor. */
 .calibration {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
   background: #000;
 }
 .calibration.showing {
@@ -877,7 +699,6 @@ button:active {
   height: 100%;
   object-fit: fill;
 }
-/* While the phone has not chosen a pattern: the QR code over the gray one. */
 .calibration-waiting {
   position: absolute;
   top: 0;
@@ -888,7 +709,6 @@ button:active {
   flex-direction: column;
   padding: var(--safe-y) var(--safe-x);
   background: rgb(var(--bg));
-  animation: fade var(--duration) var(--ease-out) backwards;
 }
 .calibration-body {
   flex: 1;
@@ -935,70 +755,42 @@ button:active {
   word-wrap: break-word;
 }
 
-/* ---- Motion ---- */
-@keyframes arrive {
-  from {
-    opacity: 0;
-    transform: translateY(0.5rem);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(0.3rem);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes live {
-  from {
-    opacity: 0.5;
-    transform: scale(1);
-  }
-  60%,
-  to {
-    opacity: 0;
-    transform: scale(2.6);
-  }
-}
-@keyframes countdown {
-  from {
-    transform: scaleX(1);
-  }
-  to {
-    transform: scaleX(0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  * {
-    animation: none !important;
-    transition: none !important;
-  }
-}
-
-/* A narrow desktop window (the demo), never a TV. */
-@media (max-width: 1000px) {
+@media (max-width: 760px) {
   :root {
-    font-size: 20px;
+    font-size: 16px;
+    --safe-x: 5vw;
+  }
+  #app {
+    height: auto;
+    min-height: 100vh;
   }
   .layout {
-    flex-direction: column;
+    display: block;
+  }
+  .column {
+    overflow: visible;
+    margin: 0;
+    padding: 0;
   }
   .column[data-column='settings'] {
-    margin: var(--space-6) calc(-1 * var(--space-5)) calc(-1 * var(--space-5));
+    margin: var(--space-5) 0;
+  }
+  .mode {
+    padding: var(--space-2);
+  }
+  .mode-icon {
+    margin-right: var(--space-1);
+  }
+  .key-help {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  .key-help span {
+    margin-right: var(--space-4);
+  }
+  #notice {
+    flex-basis: 100%;
+    margin: var(--space-2) 0 0;
+    text-align: left;
   }
 }

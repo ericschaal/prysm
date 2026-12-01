@@ -3,8 +3,12 @@
   "version": "1.0.0-alpha.0",
   "private": true,
   "type": "module",
-  "exports": "./index.tsx",
+  "exports": {
+    ".": "./index.tsx",
+    "./icons": "./icons.tsx"
+  },
   "dependencies": {
+    "@prysm/application-client": "1.0.0-alpha.0",
     "@prysm/application-state": "1.0.0-alpha.0"
   },
   "peerDependencies": {

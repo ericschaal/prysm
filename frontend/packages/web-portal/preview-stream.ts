@@ -1,11 +1,12 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   PreviewClient,
   PreviewFrame,
-  PreviewStream,
+  PreviewEvent,
 } from '@prysm/application-client';
-import { failureOf, same } from '@prysm/application-client';
+import { consumeStream, failureOf, same } from '@prysm/application-client';
 import { sampledArea } from './preview-canvas';
+import { usePageVisible } from './live-colors';
 
 /** The JPEG as an image the canvas can draw; `null` if the browser cannot. */
 async function decode(frame: PreviewFrame) {
@@ -41,22 +42,23 @@ type Draw = (
 ) => void;
 
 /**
- * Stream previews into `canvasRef` while `active`, drawn by `draw` (a stable
+ * Stream previews into the returned canvas ref while active and visible, drawn by `draw` (a stable
  * function). Decoding takes the newest frame and skips any that arrived
  * meanwhile, so a slow device shows fewer frames rather than falling behind.
  */
 export function usePreviewStream(
-  client: PreviewClient,
+  client: PreviewClient | undefined,
   active: boolean,
-  attempt: number,
-  canvasRef: RefObject<HTMLCanvasElement | null>,
   draw: Draw,
+  attempt = 0,
 ) {
+  const visible = usePageVisible();
+  const watching = active && visible;
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState<PreviewView>({ kind: 'connecting' });
   useEffect(() => {
-    if (!active) return;
+    if (!watching || !client) return;
     const abort = new AbortController();
-    let stream: PreviewStream | undefined;
     let latest: PreviewFrame | null = null;
     let painting = false;
     const show = (next: PreviewView) => {
@@ -83,31 +85,33 @@ export function usePreviewStream(
       }
       painting = false;
     }
-    void (async () => {
+    function receive(event: PreviewEvent) {
+      if (event.type === 'idle') {
+        latest = null;
+        show({ kind: 'idle' });
+      } else if (event.type === 'unavailable') {
+        latest = null;
+        show({ kind: 'unavailable', message: event.message });
+      } else {
+        const { viewport, source_width, source_height } = event;
+        show({
+          kind: 'frame',
+          source: size(source_width, source_height),
+          sampled: sampledArea(event)
+            ? size(viewport.width, viewport.height)
+            : null,
+        });
+        latest = event;
+        void paint();
+      }
+    }
+    async function watch(client: PreviewClient) {
       try {
-        stream = await client.preview(abort.signal);
-        if (abort.signal.aborted) return stream.close();
-        for await (const event of stream.events) {
-          if (abort.signal.aborted) return;
-          if (event.type === 'idle') {
-            latest = null;
-            show({ kind: 'idle' });
-          } else if (event.type === 'unavailable') {
-            latest = null;
-            show({ kind: 'unavailable', message: event.message });
-          } else {
-            const { viewport, source_width, source_height } = event;
-            show({
-              kind: 'frame',
-              source: size(source_width, source_height),
-              sampled: sampledArea(event)
-                ? size(viewport.width, viewport.height)
-                : null,
-            });
-            latest = event;
-            void paint();
-          }
-        }
+        await consumeStream(
+          client.preview(abort.signal),
+          abort.signal,
+          receive,
+        );
         show({ kind: 'lost', message: '' });
       } catch (error) {
         const failure = failureOf(error);
@@ -117,13 +121,13 @@ export function usePreviewStream(
             : { kind: 'lost', message: failure.message },
         );
       }
-    })();
+    }
+    void watch(client);
     return () => {
       abort.abort();
-      stream?.close();
       // The next stream starts from scratch.
       setView({ kind: 'connecting' });
     };
-  }, [client, active, attempt, canvasRef, draw]);
-  return view;
+  }, [client, watching, attempt, draw]);
+  return { canvasRef, view };
 }
