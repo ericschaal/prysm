@@ -39,14 +39,12 @@ pub const fn default_fps() -> u32 {
 /// # Errors
 /// The first invalid field, relative to the `capture` section.
 pub fn validate_capture_size(width: u32, height: u32, fps: u32) -> Result<(), ValidationError> {
+    // The width alone, with any valid height, says whether it is wrong and why.
+    if let Err(reason) = CaptureResolution::new(width, 1) {
+        return Err(ValidationError::new("width", reason));
+    }
     if let Err(reason) = CaptureResolution::new(width, height) {
-        // The width alone, with any valid height, says which is wrong.
-        let field = if CaptureResolution::new(width, 1).is_err() {
-            "width"
-        } else {
-            "height"
-        };
-        return Err(ValidationError::new(field, reason));
+        return Err(ValidationError::new("height", reason));
     }
     if !(1..=MAX_FPS).contains(&fps) {
         return Err(ValidationError::new(
@@ -60,6 +58,24 @@ pub fn validate_capture_size(width: u32, height: u32, fps: u32) -> Result<(), Va
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_reason_matches_the_field() {
+        let too_wide = validate_capture_size(3841, 0, 30).unwrap_err();
+        assert_eq!(too_wide.field, "width");
+        assert!(
+            too_wide.reason.contains("3840 × 2160"),
+            "{}",
+            too_wide.reason
+        );
+        let zero_wide = validate_capture_size(0, 2161, 30).unwrap_err();
+        assert_eq!(zero_wide.field, "width");
+        assert!(
+            zero_wide.reason.contains("must be positive"),
+            "{}",
+            zero_wide.reason
+        );
+    }
 
     #[test]
     fn the_wrong_field_is_named() {
