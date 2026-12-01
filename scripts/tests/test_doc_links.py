@@ -1,6 +1,7 @@
 """Small regressions for the documentation check's repository-specific syntax."""
 import importlib.util
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
@@ -53,6 +54,16 @@ example = "[not a link](missing.md)"
             self.assertEqual(check("absent.md"), "missing target")
             self.assertIn("ignored", check("local.md"))
             self.assertEqual(check("../outside.md"), "target outside repository")
+
+    def test_untracked_markdown_is_not_public(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            (root / "README.md").write_text("# Home\n")
+            (root / "staged.md").write_text("# New\n")
+            (root / "CLAUDE.local.md").write_text("[missing](absent.md)\n")
+            subprocess.run(["git", "add", "README.md", "staged.md"], cwd=root, check=True)
+            self.assertEqual(doc_links.public_files(root), {root / "README.md", root / "staged.md"})
 
     def test_runtime_endpoints(self):
         for url in ("http://localhost:8787", "http://127.0.0.1:3000", "http://192.168.1.2/", "http://wled.local/"):
