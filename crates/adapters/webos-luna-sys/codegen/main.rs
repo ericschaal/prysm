@@ -1,7 +1,8 @@
 //! Generate `src/generated/{luna,glib}.rs` from the webOS SDK headers: only the
 //! functions and types the wrapper uses, loaded at run time via `libloading`.
 //! Also generate the VTCapture exception bridge, the vendor entry point types and
-//! the ABI test probes from their C++ definitions and the vendor header.
+//! the ABI test probes from their C++ definitions and the vendor header, and the
+//! HAL GAL surface and entry point types from the vendored `halgal.h`.
 //!
 //! ```sh
 //! WEBOS_SDK=/path/to/arm-webos-linux-gnueabi_sdk-buildroot \
@@ -16,7 +17,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// Generate Luna and GLib bindings from WEBOS_SDK and the VTCapture bindings from source.
+/// Generate Luna and GLib bindings from WEBOS_SDK and the capture bindings from source.
 #[derive(Debug, Parser)]
 struct Cli {
     /// Fail when a committed file differs; change nothing
@@ -89,16 +90,17 @@ fn run(check: bool) -> Result<(), String> {
         generated.push((output.join(format!("{name}.rs")), bindings.to_string()));
     }
     let capture = manifest.join("../capture-webos-sys");
-    let bridge = capture_builder(&capture, "vtcapture")?
+    let bridge = vt_builder(&capture, "vtcapture")?
         .allowlist_function("prysm_vt_.*")
         // The vendor entry point types the Rust side loads.
         .allowlist_type("Vt[A-Z].*");
-    let abi =
-        capture_builder(&capture, "abi")?.allowlist_function("prysm_(abi_layout|test_throw_.*)");
-    for (source, builder) in [("vtcapture", bridge), ("abi", abi)] {
+    let abi = vt_builder(&capture, "abi")?.allowlist_function("prysm_(abi_layout|test_throw_.*)");
+    // The surface and the entry point types the Rust side loads.
+    let halgal = capture_builder(&capture, "halgal")?.allowlist_type("Hal[A-Z].*|HAL_GAL_SURFACE");
+    for (source, builder) in [("vtcapture", bridge), ("abi", abi), ("halgal", halgal)] {
         let bindings = builder
             .generate()
-            .map_err(|error| format!("generate VTCapture {source}: {error}"))?;
+            .map_err(|error| format!("generate capture {source}: {error}"))?;
         generated.push((
             capture.join(format!("src/generated/{source}.rs")),
             bindings.to_string(),
@@ -121,7 +123,7 @@ fn builder() -> Result<bindgen::Builder, String> {
 }
 
 /// Bindings from `native/{source}.cpp` of the capture crate, which includes
-/// the vendor header.
+/// a vendor header.
 fn capture_builder(capture: &Path, source: &str) -> Result<bindgen::Builder, String> {
     Ok(builder()?
         .header(
@@ -130,10 +132,15 @@ fn capture_builder(capture: &Path, source: &str) -> Result<bindgen::Builder, Str
                 .to_string_lossy(),
         )
         .clang_args(["-x", "c++", "-std=c++11"])
+        .derive_default(true))
+}
+
+/// [`capture_builder`] for a source that includes the VTCapture header.
+fn vt_builder(capture: &Path, source: &str) -> Result<bindgen::Builder, String> {
+    Ok(capture_builder(capture, source)?
         // The driver is held only by pointer. Its private layout differs on the TV and host.
         .blocklist_type("VT_DRIVER_T")
-        .raw_line("pub type VT_DRIVER_T = ::std::ffi::c_void;")
-        .derive_default(true))
+        .raw_line("pub type VT_DRIVER_T = ::std::ffi::c_void;"))
 }
 
 fn emit(path: &Path, bindings: &str, check: bool) -> Result<(), String> {
