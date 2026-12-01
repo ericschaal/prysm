@@ -312,12 +312,14 @@ pub fn fuzz_surface_check(data: &[u8]) {
     };
     let field = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
     let (width, height) = (field(0), field(2));
-    let mut surface = Surface::default();
-    surface.pitch = field(4);
-    surface.bpp = field(6);
-    surface.width = field(8);
-    surface.height = field(10);
-    surface.property = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]);
+    let surface = Surface {
+        pitch: field(4),
+        bpp: field(6),
+        width: field(8),
+        height: field(10),
+        property: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]),
+        ..Surface::default()
+    };
     let s = &surface;
     let (pitch, rows, row) = (u64::from(s.pitch), u64::from(height), u64::from(width) * 4);
     let length = match s.property {
