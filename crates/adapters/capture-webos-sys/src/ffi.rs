@@ -1,5 +1,4 @@
 //! Layouts from tv-native-apis (see LICENSE.tv-native-apis).
-use std::ffi::{c_char, c_int, c_void};
 
 #[allow(non_camel_case_types, clippy::undocumented_unsafe_blocks)]
 mod native {
@@ -10,32 +9,40 @@ mod native {
 pub(super) use native::VT_REGION as Region;
 pub(super) use native::{
     _LibVtCaptureBufferInfo as BufferInfo, _LibVtCapturePlaneInfo as PlaneInfo,
-    _LibVtCaptureProperties as Properties, VT_RESOLUTION as Resolution, prysm_vt_buffer,
-    prysm_vt_client, prysm_vt_create, prysm_vt_init, prysm_vt_plane, prysm_vt_preprocess,
-    prysm_vt_release,
+    _LibVtCaptureProperties as Properties, VT_RESOLUTION as Resolution, VtCreate,
+    VtCurrentCaptureBuffInfo, VtFinalize, VtInit, VtPlaneInfo, VtPostprocess, VtPreprocess,
+    VtProcess, VtRelease, VtStop, prysm_vt_buffer, prysm_vt_client, prysm_vt_create, prysm_vt_init,
+    prysm_vt_plane, prysm_vt_preprocess, prysm_vt_release,
 };
 
-pub type VtCreate = unsafe extern "C" fn() -> *mut c_void;
-pub type VtInit = unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_char) -> c_int;
-pub type VtPreprocess = unsafe extern "C" fn(*mut c_void, *mut c_char, *mut Properties) -> c_int;
-pub type VtPlane = unsafe extern "C" fn(*mut c_void, *mut c_char, *mut PlaneInfo) -> c_int;
-pub type VtBuffer = unsafe extern "C" fn(*mut c_void, *mut BufferInfo) -> c_int;
-pub type VtClient = unsafe extern "C" fn(*mut c_void, *mut c_char) -> c_int;
-pub type VtRelease = unsafe extern "C" fn(*mut c_void);
+/// A loaded vendor entry point: the non-null form of its generated type.
+pub(super) type Entry<T> = <T as Nullable>::Function;
+
+/// A generated function pointer type, which bindgen makes nullable.
+pub(super) trait Nullable {
+    type Function;
+}
+
+impl<F> Nullable for Option<F> {
+    type Function = F;
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::{
+        ffi::CStr,
         mem::{offset_of, size_of},
         ptr,
     };
-    unsafe extern "C" {
-        fn prysm_abi_layout(output: *mut usize);
-        fn prysm_test_throw_create() -> *mut c_void;
-        fn prysm_test_throw_call(driver: *mut c_void, client: *mut c_char) -> c_int;
-        fn prysm_test_throw_release(driver: *mut c_void);
+
+    #[allow(non_camel_case_types)]
+    mod abi {
+        include!("generated/abi.rs");
     }
+    use abi::{
+        prysm_abi_layout, prysm_test_throw_call, prysm_test_throw_create, prysm_test_throw_release,
+    };
 
     #[test]
     fn layouts_match_the_native_headers() {
@@ -105,5 +112,4 @@ mod tests {
             assert_eq!(CStr::from_ptr(short.as_ptr()).to_str().unwrap(), "native");
         }
     }
-    use std::ffi::CStr;
 }
