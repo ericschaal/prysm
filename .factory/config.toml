@@ -1,0 +1,26 @@
+# Factory settings for this repo, written by factory init. Keys are documented
+# in config.example.toml in the factory repo.
+
+[repo]
+default_branch = "main"
+# Read from the branch rules by factory init; the dispatcher re-reads them
+# if GitHub refuses a merge.
+merge_methods = ["merge"]
+required_checks = ["docker (ubuntu-24.04, amd64)", "docker (ubuntu-24.04-arm, arm64)", "e2e", "frontend", "links", "miri (armv7-unknown-linux-gnueabi)", "miri (x86_64-unknown-linux-gnu)", "quality", "rust (macos-26)", "rust (ubuntu-24.04)", "webos-armv7", "webos-ipk"]
+
+[commands]
+setup = ""
+# The same checks CI runs (AGENTS.md: run before every PR).
+test = "cargo xtask check"
+
+[review]
+max_rounds = 3
+
+[models]
+backend = "claude"
+plan = "opus"
+implement = "sonnet"
+implement_retry = "opus"
+# The first model here that did not write the code reviews it.
+review = ["opus", "fable"]
+helper = "haiku"

@@ -156,6 +156,8 @@ export function LightingCard({
   } else if (portal.stopped) {
     message = portal.stopped;
     attention = true;
+  } else if (connection?.error?.kind === 'busy') {
+    message = 'Prysm is busy. Trying again…';
   } else if (connection?.error) {
     message = full
       ? 'Can’t reach Prysm on this TV. Service options can repair it.'

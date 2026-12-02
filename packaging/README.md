@@ -25,7 +25,9 @@ sites are refused unless allowed with `--allow-origin`
 Settings are one JSON file ([format](../crates/adapters/settings-file/README.md),
 [example](../crates/hosts/headless/settings.example.json)). A missing file means
 "unconfigured": the host starts idle and the portal writes the file on the
-first save. Hosts start idle; add `--start` to request lighting at launch.
+first save. Otherwise the host reconciles with the lights at startup; add
+`--start` to request Screen sync at launch
+([details](../docs/developers/control-api.md#settings-ownership)).
 
 | | Docker | Debian |
 | --- | --- | --- |

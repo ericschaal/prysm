@@ -65,7 +65,7 @@ Options:
       --allow-origin <ORIGIN>  Also allow browser pages from ORIGIN (repeatable; 'null': no origin, as the TV app; '*': any)
       --metrics                Also serve Prometheus metrics at /metrics on the portal
       --no-portal              Serve no web portal
-      --start                  Start screen sync at launch (else idle)
+      --start                  Request screen sync at launch, overriding startup reconciliation
       --log-file <PATH>        Append log lines to PATH instead of stderr
       --check-settings         Only validate the settings file for this host's adapters, then exit
   -h, --help                   Print help
@@ -82,8 +82,10 @@ filtered by `RUST_LOG` ([logs](debugging.md#logs)). The portal is reachable
 on the LAN without a password and refuses browser pages from other sites
 unless allowed; see
 [portal access](../../crates/surfaces/web-portal/HTTP-CONTRACT.md#access).
-Hosts print the portal URL, start idle, report state changes on stderr and
-stop on SIGINT/SIGTERM (the TUI also on `q`). A second SIGINT or SIGTERM
+Hosts print the portal URL, reconcile with the lights at startup (`--start`
+requests Screen sync; see
+[settings ownership](control-api.md#settings-ownership)), report state changes
+on stderr and stop on SIGINT/SIGTERM (the TUI also on `q`). A second SIGINT or SIGTERM
 while they shut down exits at once, without finishing the stop; FFmpeg
 children of the `file` source are killed then too.
 
