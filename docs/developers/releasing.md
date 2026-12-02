@@ -112,15 +112,17 @@ contract (timings, colours produced).
 
 ## Cut a release
 
-1. Merge work to `main` with [Conventional Commits](guidelines.md#commits-and-pull-requests).
+1. Merge work to `main` by squash, with a PR title that is a
+   [Conventional Commit](guidelines.md#commits-and-pull-requests).
    [release-please.yml](../../.github/workflows/release-please.yml) keeps a
    release pull request open with the next version and the changelog: `fix:`
    bumps the patch, `feat:` the minor, a breaking change (`!`) the major.
-   **To choose the version yourself**, merge a commit with a `Release-As`
-   footer:
+   **To choose the version yourself**, merge a pull request by hand and put a
+   `Release-As` footer in the squash commit message (the repository default
+   is a blank body, and a footer in a branch commit is discarded):
 
-   ```sh
-   git commit --allow-empty -m "chore: release 1.2.3" -m "Release-As: 1.2.3"
+   ```text
+   Release-As: 1.2.3
    ```
 
    **Release candidates.** A version with a suffix (`1.0.0-rc.1`) is published

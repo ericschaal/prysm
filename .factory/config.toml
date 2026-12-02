@@ -3,9 +3,10 @@
 
 [repo]
 default_branch = "main"
-# Read from the branch rules by factory init; the dispatcher re-reads them
-# if GitHub refuses a merge.
-merge_methods = ["merge"]
+# Squash: one commit per PR, titled by the PR title, so Release Please counts
+# each change once. The GitHub ruleset must allow it; the dispatcher re-reads
+# the branch rules if GitHub refuses a merge.
+merge_methods = ["squash"]
 required_checks = ["docker (ubuntu-24.04, amd64)", "docker (ubuntu-24.04-arm, arm64)", "e2e", "frontend", "links", "miri (armv7-unknown-linux-gnueabi)", "miri (x86_64-unknown-linux-gnu)", "quality", "rust (macos-26)", "rust (ubuntu-24.04)", "webos-armv7", "webos-ipk"]
 
 [commands]

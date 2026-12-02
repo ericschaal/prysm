@@ -2,10 +2,14 @@
 
 ## Commits and pull requests
 
-Every commit is a [Conventional Commit](https://www.conventionalcommits.org/)
+Pull requests are squash-merged: `main` gets one commit per pull request,
+and its subject is the PR title. That commit is the one
+[Release Please](releasing.md) reads for the version and the changelog, so the
+PR title must be a [Conventional Commit](https://www.conventionalcommits.org/)
 (`fix(capture-remote): keep the receiver port after a failed save`, `!` for a
-breaking change): [Release Please](releasing.md) reads them for the version and
-the changelog. Gas Town opens, reviews and merges the pull requests.
+breaking change). A title that is not one drops the change, and its version
+bump, from the changelog. Keep the branch's commits conventional too; they are
+discarded on merge. Gas Town opens, reviews and merges the pull requests.
 
 ## Code
 
