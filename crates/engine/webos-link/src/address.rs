@@ -122,7 +122,11 @@ impl FromStr for PrysmAddress {
         if extra || authority.as_str().contains('@') {
             return Err(format!("needs only the address, without a path, {EXAMPLE}"));
         }
-        let host = authority.host();
+        let bracketed = authority.host();
+        let host = bracketed
+            .strip_prefix('[')
+            .and_then(|v6| v6.strip_suffix(']'))
+            .unwrap_or(bracketed);
         if host.is_empty() {
             return Err(format!("needs a host, {EXAMPLE}"));
         }
@@ -131,15 +135,11 @@ impl FromStr for PrysmAddress {
             Some(port) => port,
             // `http` yields no port for an unreadable one: only a bare host
             // may fall back to the scheme's default.
-            None if authority.as_str().len() > host.len() => {
+            None if authority.as_str().len() > bracketed.len() => {
                 return Err(format!("needs a port from 1 to 65535, {EXAMPLE}"));
             }
             None => scheme.default_port(),
         };
-        let host = host
-            .strip_prefix('[')
-            .and_then(|v6| v6.strip_suffix(']'))
-            .unwrap_or(host);
         if host.parse::<IpAddr>().is_ok_and(|ip| ip.is_unspecified()) {
             return Err(format!("needs Prysm's address, not {host}"));
         }
@@ -238,6 +238,7 @@ mod tests {
             ("http://192.168.1.20:87870", "needs a port"),
             ("http://prysm.local:", "needs a port"),
             ("http://:8787", "needs a host"),
+            ("http://[]:8787", "needs a host"),
         ] {
             let reason = bad.parse::<PrysmAddress>().unwrap_err();
             assert!(reason.starts_with(error), "{bad}: {reason}");
