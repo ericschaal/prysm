@@ -153,6 +153,27 @@ test('a state the page came with is current until the stream replaces it, kept w
   assert.equal(state().snapshot, null);
 });
 
+test('a busy refusal of the state stream reconnects instead of stopping', async () => {
+  const fixture = fakeApplicationPort({ capture, output });
+  const observe = fixture.client.observe;
+  let busy = true;
+  fixture.client.observe = (signal) => {
+    if (busy) {
+      busy = false;
+      return Promise.reject(
+        new ApplicationError({ kind: 'busy', message: 'too many viewers' }),
+      );
+    }
+    return observe(signal);
+  };
+  const { release, state } = await connected(fixture);
+  assert.equal(state().status, 'disconnected');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(state().status, 'connected');
+  assert.equal(state().error ?? null, null);
+  release();
+});
+
 test('forbidden streams stop retrying', async () => {
   const fixture = fakeApplicationPort({});
   let attempts = 0;
