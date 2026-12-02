@@ -8,8 +8,10 @@ and its subject is the PR title. That commit is the one
 PR title must be a [Conventional Commit](https://www.conventionalcommits.org/)
 (`fix(capture-remote): keep the receiver port after a failed save`, `!` for a
 breaking change). A title that is not one drops the change, and its version
-bump, from the changelog. Keep the branch's commits conventional too; they are
-discarded on merge. Gas Town opens, reviews and merges the pull requests.
+bump, from the changelog; the `pr-title` check in
+[CI](../../.github/workflows/pr-title.yml) fails such a title. Keep the
+branch's commits conventional too; they are discarded on merge. Gas Town opens,
+reviews and merges the pull requests.
 
 ## Code
 
