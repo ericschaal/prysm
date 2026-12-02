@@ -1,8 +1,14 @@
 import type { Failure } from '@prysm/contracts/application';
 
-/** The failure that stopped observation, or null while the stream can reconnect. */
+/**
+ * The failure that stopped observation, or null while the stream can
+ * reconnect: `unavailable` (the portal is unreachable) and `busy` (every
+ * stream slot is taken, one frees up) reconnect; every other kind is final.
+ */
 export function terminalStreamFailure(error: Failure | null | undefined) {
-  return error && error.kind !== 'unavailable' ? error : null;
+  return error && error.kind !== 'unavailable' && error.kind !== 'busy'
+    ? error
+    : null;
 }
 
 /** Retry delay in milliseconds, starting at attempt zero after the last event. */

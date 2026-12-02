@@ -114,7 +114,10 @@ export function usePortal(
   const error = connection?.status === 'connected' ? null : connection?.error;
   const stopped = terminalStreamFailure(error);
   const refused = stopped?.kind === 'forbidden';
-  const message = error && !stopped ? error.message : null;
+  // A busy portal decoded this app's request, so it is not a CORS refusal
+  // and needs no probe; the stream retries by itself.
+  const message =
+    error && !stopped && error.kind !== 'busy' ? error.message : null;
   /** Whether anything answers at `baseUrl`, for the lost `message`. */
   const [probed, setProbed] = useState<{
     message: string;

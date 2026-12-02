@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApplicationRuntime } from '@prysm/application-state';
-import { ApplicationError, consumeStream } from '@prysm/application-client';
+import {
+  ApplicationError,
+  consumeStream,
+  reconnectDelayMs,
+} from '@prysm/application-client';
 import { httpApplicationClient } from '@prysm/application-client/http';
 import { fakeApplicationPort } from '../testkit/application';
 
@@ -151,6 +155,29 @@ test('a state the page came with is current until the stream replaces it, kept w
   release();
   await tick();
   assert.equal(state().snapshot, null);
+});
+
+test('a busy refusal of the state stream reconnects instead of stopping', async () => {
+  const fixture = fakeApplicationPort({ capture, output });
+  const observe = fixture.client.observe;
+  let busy = true;
+  fixture.client.observe = (signal) => {
+    if (busy) {
+      busy = false;
+      return Promise.reject(
+        new ApplicationError({ kind: 'busy', message: 'too many viewers' }),
+      );
+    }
+    return observe(signal);
+  };
+  const { release, state } = await connected(fixture);
+  assert.equal(state().status, 'disconnected');
+  await new Promise((resolve) =>
+    setTimeout(resolve, reconnectDelayMs(0) + 100),
+  );
+  assert.equal(state().status, 'connected');
+  assert.equal(state().error ?? null, null);
+  release();
 });
 
 test('forbidden streams stop retrying', async () => {
