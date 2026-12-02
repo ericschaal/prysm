@@ -2928,6 +2928,23 @@ test('a Prysm that refuses the TV origin says how to allow it; an unreachable on
   );
   assert.equal(probes, 0);
   await forbidden.unmount();
+  // A busy portal is retried: no probe, no advice about origins or addresses.
+  const busy = await mountTv(t, {
+    block: { kind: 'busy', message: 'too many viewers' },
+    probe: () => {
+      probes++;
+      return Promise.resolve(true);
+    },
+    supervisor: {
+      preferences: {
+        prysm_address: 'http://192.168.1.20:8787',
+      },
+    },
+  });
+  await settle();
+  assert.equal(busy.text('lighting-status'), 'Prysm is busy. Trying again…');
+  assert.equal(probes, 0);
+  await busy.unmount();
   const message =
     'This page can’t read the state stream from Prysm. Reload the page.';
   const unreadable = await mountTv(t, {

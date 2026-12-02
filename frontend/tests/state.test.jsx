@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApplicationRuntime } from '@prysm/application-state';
-import { ApplicationError, consumeStream } from '@prysm/application-client';
+import {
+  ApplicationError,
+  consumeStream,
+  reconnectDelayMs,
+} from '@prysm/application-client';
 import { httpApplicationClient } from '@prysm/application-client/http';
 import { fakeApplicationPort } from '../testkit/application';
 
@@ -168,7 +172,9 @@ test('a busy refusal of the state stream reconnects instead of stopping', async 
   };
   const { release, state } = await connected(fixture);
   assert.equal(state().status, 'disconnected');
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  await new Promise((resolve) =>
+    setTimeout(resolve, reconnectDelayMs(0) + 100),
+  );
   assert.equal(state().status, 'connected');
   assert.equal(state().error ?? null, null);
   release();
