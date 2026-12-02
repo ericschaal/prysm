@@ -45,3 +45,8 @@ settings.json
 .agents/
 .claude/settings.local.json
 *.gate.lock*
+
+# factory
+.factory/events.jsonl
+.factory/digests/
+.factory/runs/
