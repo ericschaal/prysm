@@ -122,12 +122,20 @@ impl FromStr for PrysmAddress {
         if extra || authority.as_str().contains('@') {
             return Err(format!("needs only the address, without a path, {EXAMPLE}"));
         }
+        let host = authority.host();
+        if host.is_empty() {
+            return Err(format!("needs a host, {EXAMPLE}"));
+        }
         let port = match authority.port_u16() {
             Some(0) => return Err(format!("needs a port other than 0, {EXAMPLE}")),
             Some(port) => port,
+            // `http` yields no port for an unreadable one: only a bare host
+            // may fall back to the scheme's default.
+            None if authority.as_str().len() > host.len() => {
+                return Err(format!("needs a port from 1 to 65535, {EXAMPLE}"));
+            }
             None => scheme.default_port(),
         };
-        let host = authority.host();
         let host = host
             .strip_prefix('[')
             .and_then(|v6| v6.strip_suffix(']'))
@@ -208,6 +216,11 @@ mod tests {
             "192.168.1.20:8787",
             "ws://prysm.local",
             "http://prysm.local:0",
+            "http://prysm.local:abc",
+            "http://192.168.1.20:87870",
+            "http://prysm.local:",
+            "http://[fd00::20]:",
+            "http://:8787",
             "http://0.0.0.0:8787",
             "http://[::]:8787",
             "http://prysm.local/api",
@@ -215,6 +228,19 @@ mod tests {
             "http://user@prysm.local",
         ] {
             assert!(bad.parse::<PrysmAddress>().is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn names_the_unreadable_part() {
+        for (bad, error) in [
+            ("http://prysm.local:abc", "needs a port"),
+            ("http://192.168.1.20:87870", "needs a port"),
+            ("http://prysm.local:", "needs a port"),
+            ("http://:8787", "needs a host"),
+        ] {
+            let reason = bad.parse::<PrysmAddress>().unwrap_err();
+            assert!(reason.starts_with(error), "{bad}: {reason}");
         }
     }
 
