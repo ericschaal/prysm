@@ -124,16 +124,15 @@ function PortalFrame() {
     let frame: WaitingFrame = 'settings';
     if (calibrating) frame = 'calibrate';
     else if (showsHome(location.pathname)) frame = 'home';
+    // A busy stream retries by itself; its server text is not for the user.
+    let message = '';
+    if (outOfTouch && connection.error?.kind === 'busy')
+      message = 'Prysm is busy. Trying again…';
+    else if (outOfTouch)
+      message = connection.error?.message ?? 'Connecting to Prysm…';
     return (
       <ChromeContext value={chrome}>
-        <WaitingPage
-          frame={frame}
-          message={
-            outOfTouch
-              ? (connection.error?.message ?? 'Connecting to Prysm…')
-              : ''
-          }
-        />
+        <WaitingPage frame={frame} message={message} />
       </ChromeContext>
     );
   }
