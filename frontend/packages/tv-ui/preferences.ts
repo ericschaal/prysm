@@ -34,11 +34,12 @@ export function prysmAddress(
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text)
     ? text
     : `http://${text}${/:\d+$/.test(text) && !/^\[[^\]]*\]$/.test(text) ? '' : `:${PORTAL_PORT}`}`;
-  if (
-    !/^https?:\/\/(\[[0-9a-f:.]+\]|[^\s/?#@[\]:]+)(:\d{1,5})?$/i.test(
+  const origin =
+    /^https?:\/\/(?:\[[0-9a-f:.]+\]|[^\s/?#@[\]:]+)(?::(\d{1,5}))?$/i.exec(
       withScheme,
-    )
-  )
+    );
+  const port = origin?.[1] === undefined ? undefined : Number(origin[1]);
+  if (!origin || (port !== undefined && (port < 1 || port > 65535)))
     return {
       error: 'That doesn’t look like an address. Try one like 192.168.1.20.',
     };
