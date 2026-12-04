@@ -89,7 +89,9 @@ LUNA_TIMEOUT = 12
 
 
 _HOST = re.compile(r'(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*')
-_PRYSM_ADDRESS = re.compile(r'^https?://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?/?$')
+_PRYSM_ADDRESS = re.compile(
+    r'^https?://(?:\[(?P<v6>[0-9A-Fa-f:.]+)\]|(?P<host>[A-Za-z0-9][A-Za-z0-9.-]*))(?::(?P<port>[0-9]{1,5}))?/?$'
+)
 _LISTEN = re.compile(r'^[0-9.]+:[0-9]{1,5}$')
 _MAC_ADDRESS = re.compile(r'[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}')
 
@@ -149,6 +151,32 @@ class Command:
 def _check(pattern: re.Pattern[str], value: object, name: str) -> str:
     if not isinstance(value, str) or not pattern.fullmatch(value):
         raise Refused(f'{name}: {value!r} is not accepted')
+    return value
+
+
+def _prysm_address(value: object) -> str:
+    """`http(s)://host[:port][/]`, matching `PrysmAddress::from_str` with a shell-safe whitelist."""
+    if not isinstance(value, str):
+        raise Refused(f'prysm_address: {value!r} is not accepted')
+    match = _PRYSM_ADDRESS.fullmatch(value)
+    if match is None:
+        raise Refused(f'prysm_address: {value!r} is not accepted')
+    port_text = match.group('port')
+    if port_text is not None and not 1 <= int(port_text) <= 65535:
+        raise Refused(f'prysm_address: {value!r} is not accepted')
+    v6 = match.group('v6')
+    if v6 is not None:
+        try:
+            addr: ipaddress.IPv4Address | ipaddress.IPv6Address | None = ipaddress.IPv6Address(v6)
+        except ValueError:
+            raise Refused(f'prysm_address: {value!r} is not accepted') from None
+    else:
+        try:
+            addr = ipaddress.IPv4Address(match.group('host'))
+        except ValueError:
+            addr = None
+    if addr is not None and addr.is_unspecified:
+        raise Refused(f'prysm_address: {value!r} is not accepted')
     return value
 
 
@@ -348,7 +376,7 @@ def tv_set_preferences(host: str, autostart: bool, prysm_address: str | None = N
     """Replace the preferences (the request is complete: autostart and, slim, prysm_address)."""
     payload: dict[str, object] = {'autostart': _flag(autostart, 'autostart')}
     if prysm_address is not None:
-        payload['prysm_address'] = _check(_PRYSM_ADDRESS, prysm_address, 'prysm_address')
+        payload['prysm_address'] = _prysm_address(prysm_address)
     return _prysm('tv.set-preferences', host, 'setPreferences', payload, app=True)
 
 
