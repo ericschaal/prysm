@@ -740,6 +740,23 @@ test('addresses: Prysm addresses from what a user types', () => {
   assert.deepEqual(prysmAddress('192.168.1.20:65535'), {
     value: 'http://192.168.1.20:65535',
   });
+  for (const anyAddress of [
+    '0.0.0.0',
+    '0.0.0.0:8787',
+    'http://0.0.0.0:8787',
+    'https://0.0.0.0',
+    '[::]',
+    '[::]:8787',
+    'http://[::]:9000',
+    '[0:0:0:0:0:0:0:0]',
+  ]) {
+    const result = prysmAddress(anyAddress);
+    assert('error' in result, anyAddress);
+    assert.match(result.error, /address of the computer running Prysm/);
+  }
+  assert.deepEqual(prysmAddress('10.0.0.1'), { value: 'http://10.0.0.1:8787' });
+  assert.deepEqual(prysmAddress('0.0.0.1'), { value: 'http://0.0.0.1:8787' });
+  assert.deepEqual(prysmAddress('[::1]'), { value: 'http://[::1]:8787' });
   assert.equal(
     localPortal('http://192.168.1.5:8787/'),
     'http://127.0.0.1:8787',
