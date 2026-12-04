@@ -50,3 +50,6 @@ settings.json
 .factory/events.jsonl
 .factory/digests/
 .factory/runs/
+
+# Claude Code worktrees
+.claude/worktrees/

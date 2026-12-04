@@ -64,8 +64,9 @@ export const CHECK_TIMEOUT_MS = 10_000;
 /**
  * Whether a Prysm portal answers at `baseUrl`, once (the slim package checks
  * an address when it is saved): `ok`, `refused` (it answers but does not
- * allow this app's origin) or `unreachable`. A browser without what the HTTP
- * client needs can only tell `unreachable` from `ok`, through the probe.
+ * allow this app's origin) or `unreachable`. A busy portal counts as `ok`: it
+ * decoded this app's request. A browser without what the HTTP client needs can
+ * only tell `unreachable` from `ok`, through the probe.
  */
 export async function checkPortal(
   baseUrl: string,
@@ -84,7 +85,9 @@ export async function checkPortal(
     observation.close();
     return 'ok';
   } catch (reason) {
-    if (failureOf(reason).kind === 'forbidden') return 'refused';
+    const kind = failureOf(reason).kind;
+    if (kind === 'forbidden') return 'refused';
+    if (kind === 'busy') return 'ok';
     // A CORS refusal looks like a network error; the probe ignores CORS.
     return (await reachable()) ? 'refused' : 'unreachable';
   } finally {

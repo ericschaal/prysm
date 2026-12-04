@@ -20,7 +20,7 @@ RUN --mount=type=cache,target=/root/.npm \
     npm ci --no-audit --no-fund \
     && npm run bundle
 
-FROM rust:1.99.1-bookworm@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c AS build
+FROM rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86 AS build
 # prysm-capture-device-sys -> v4l2-sys-mit generates its bindings with bindgen.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends clang libclang-dev \
