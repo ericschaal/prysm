@@ -251,6 +251,105 @@ export interface LunaCall {
   payload: Record<string, unknown>;
 }
 
+const ADDRESS_EXAMPLE =
+  'such as http://192.168.1.20:8787 or https://prysm.example.com';
+
+function isIpv4(text: string): boolean {
+  const parts = text.split('.');
+  if (parts.length !== 4) return false;
+  return parts.every(
+    (part) => /^(?:0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255,
+  );
+}
+
+function isIpv6(text: string): boolean {
+  const halves = text.split('::');
+  if (halves.length > 2) return false;
+  const [leftHalf = '', rightHalf = ''] = halves;
+  const compressed = halves.length === 2;
+  const left = leftHalf === '' ? [] : leftHalf.split(':');
+  const right = compressed && rightHalf !== '' ? rightHalf.split(':') : [];
+  if (left.some((part) => part === '') || right.some((part) => part === ''))
+    return false;
+  const groups = [...left, ...right];
+  let count = 0;
+  for (const [i, group] of groups.entries()) {
+    const last = i === groups.length - 1;
+    const afterCompression = !compressed || i >= left.length;
+    if (last && afterCompression && group.includes('.')) {
+      if (!isIpv4(group)) return false;
+      count += 2;
+    } else if (/^[0-9a-fA-F]{1,4}$/.test(group)) {
+      count += 1;
+    } else {
+      return false;
+    }
+  }
+  return compressed ? count < 8 : count === 8;
+}
+
+function isUnspecifiedHost(host: string, bracketed: boolean): boolean {
+  if (!bracketed) return host === '0.0.0.0';
+  return host.split(/[:.]/).every((part) => /^0*$/.test(part));
+}
+
+/**
+ * Why `text` is not a Prysm address, or `null` when the service accepts it
+ * (mirrors `PrysmAddress::from_str` in `crates/engine/webos-link/src/address.rs`).
+ */
+function prysmAddressError(text: string): string | null {
+  if (!text || !/^[!-~]+$/.test(text) || text.includes('#'))
+    return `is not an address, ${ADDRESS_EXAMPLE}`;
+  const match = /^(https?):\/\/(.*)$/.exec(text);
+  if (!match) return `needs http:// or https://, ${ADDRESS_EXAMPLE}`;
+  const [, , rest = ''] = match;
+  const cut = rest.search(/[/?]/);
+  const authority = cut === -1 ? rest : rest.slice(0, cut);
+  const tail = cut === -1 ? '' : rest.slice(cut);
+  if (!authority) return `needs a host, ${ADDRESS_EXAMPLE}`;
+  if ((tail !== '' && tail !== '/') || authority.includes('@'))
+    return `needs only the address, without a path, ${ADDRESS_EXAMPLE}`;
+
+  let bracketed: string;
+  let host: string;
+  let afterHost: string;
+  const isBracketed = authority.startsWith('[');
+  if (isBracketed) {
+    const close = authority.indexOf(']');
+    if (close === -1) return `is not an address, ${ADDRESS_EXAMPLE}`;
+    bracketed = authority.slice(0, close + 1);
+    host = authority.slice(1, close);
+    afterHost = authority.slice(close + 1);
+    if (!host) return `needs a host, ${ADDRESS_EXAMPLE}`;
+    if (!isIpv6(host))
+      return `needs an IPv6 address in brackets, not ${bracketed}, ${ADDRESS_EXAMPLE}`;
+  } else {
+    if (/[[\]]/.test(authority)) return `is not an address, ${ADDRESS_EXAMPLE}`;
+    const colon = authority.indexOf(':');
+    host = colon === -1 ? authority : authority.slice(0, colon);
+    bracketed = host;
+    afterHost = colon === -1 ? '' : authority.slice(colon);
+    if (!host) return `needs a host, ${ADDRESS_EXAMPLE}`;
+    if (/[<>"`{}|\\^]/.test(host))
+      return `is not an address, ${ADDRESS_EXAMPLE}`;
+  }
+
+  if (afterHost !== '') {
+    if (!afterHost.startsWith(':'))
+      return `needs only :port after the host ${bracketed}, not ${afterHost}, ${ADDRESS_EXAMPLE}`;
+    const digits = afterHost.slice(1);
+    if (!/^\d+$/.test(digits))
+      return `needs a port from 1 to 65535, ${ADDRESS_EXAMPLE}`;
+    const port = Number(digits);
+    if (port === 0) return `needs a port other than 0, ${ADDRESS_EXAMPLE}`;
+    if (port > 65535) return `needs a port from 1 to 65535, ${ADDRESS_EXAMPLE}`;
+  }
+
+  if (isUnspecifiedHost(host, isBracketed))
+    return `needs Prysm's address, not ${host}`;
+  return null;
+}
+
 export function fakeTvSupervisor(options: FakeSupervisorOptions) {
   let offline = !!options.offline;
   const facts = initialFacts(options.flavor, options.preferences);
@@ -355,20 +454,27 @@ export function fakeTvSupervisor(options: FakeSupervisorOptions) {
         respond(reply({ ...state(), subscribed: payload.subscribe === true }));
         return;
       case 'setPreferences': {
-        const preferences = payload as Preferences;
-        // http(s)://host[:port], nothing after it (the TV resolves a name).
-        if (
-          preferences.prysm_address &&
-          !/^https?:\/\/[^/?#\s@]+\/?$/.test(preferences.prysm_address)
-        ) {
-          respond(
-            refuse(
-              'invalid_request',
-              `invalid setPreferences request: Prysm address \`${preferences.prysm_address}\`: needs only the address, without a path`,
-            ),
-          );
-          return;
+        const rawAddress = payload.prysm_address;
+        if (rawAddress !== undefined && rawAddress !== null) {
+          const reason =
+            typeof rawAddress === 'string'
+              ? prysmAddressError(rawAddress)
+              : `is not an address, ${ADDRESS_EXAMPLE}`;
+          if (reason !== null) {
+            const shownAddress =
+              typeof rawAddress === 'string'
+                ? rawAddress
+                : JSON.stringify(rawAddress);
+            respond(
+              refuse(
+                'invalid_request',
+                `invalid setPreferences request: Prysm address \`${shownAddress}\`: ${reason}`,
+              ),
+            );
+            return;
+          }
         }
+        const preferences = payload as Preferences;
         if (facts.flavor === 'full' && preferences.prysm_address) {
           respond(
             refuse(

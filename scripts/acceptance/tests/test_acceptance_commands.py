@@ -213,6 +213,46 @@ class AllowList(unittest.TestCase):
             with self.assertRaises(commands.Refused):
                 build()
 
+    def test_tv_set_preferences_validates_prysm_address(self) -> None:
+        for bad in (
+            'http://0.0.0.0:8787',
+            'http://0.0.0.0',
+            'http://[::]:8787',
+            'http://[0:0:0:0:0:0:0:0]:8787',
+            'http://[::0.0.0.0]:8787',
+            'http://host:0',
+            'http://host:65536',
+            'http://host:99999',
+            'http://host:abc',
+            'http://host:',
+            'http://[nonsense]:8787',
+            'http://[:]:8787',
+            'http://[]:8787',
+            'http://[fd00::20]junk:8787',
+            'http://host/path',
+            'http://user@host',
+            'http://x/;reboot',
+            "http://x'$(reboot)",
+            'http://x;reboot',
+            'http://[fd00::20];reboot',
+            'ws://prysm.local',
+            '192.168.1.20:8787',
+        ):
+            with self.subTest(bad), self.assertRaises(commands.Refused):
+                commands.tv_set_preferences('root@tv', True, bad)
+        for good in (
+            'http://192.168.1.20:8787',
+            'https://prysm.example.com',
+            'http://prysm.local/',
+            'http://[fd00::20]:8787',
+            'https://[fd00::20]:8443/',
+            'http://[::1]:8787',
+        ):
+            with self.subTest(good):
+                command = commands.tv_set_preferences('root@tv', True, good)
+                confined(self, command)
+                self.assertIn(f'"prysm_address":"{good}"', command.remote or '')
+
     def test_the_clip_is_one_exact_ffmpeg_command(self) -> None:
         command = commands.ffmpeg_edges_clip('clip.mp4', 100, 50, 10, 16, ('ff0000', '00ff00', '0000ff', 'ffff00'), 2)
 
