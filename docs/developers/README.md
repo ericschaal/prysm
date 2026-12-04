@@ -114,7 +114,10 @@ cargo xtask check --with-docker  # also the rust group for Linux, in Docker
 ```
 
 The Rust checks build the code for the platform they run on, and a note names
-the platform that was not checked; CI checks both. From macOS,
+the platform that was not checked. CI checks Linux on every run and macOS
+only on manual runs and releases, as hosted macOS runners are often
+unavailable; to check a branch on macOS, run
+`gh workflow run ci.yml --ref <branch>`. From macOS,
 `--with-docker` also runs them for Linux in the Docker build image (Docker
 must be running).
 
