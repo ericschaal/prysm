@@ -3868,6 +3868,46 @@ for (const [stop, failure] of [
   });
 }
 
+test('with the state in the page, a busy stream keeps Home and says it is reconnecting, not the server’s text', async () => {
+  const busy = { kind: 'busy', message: 'too many state streams' };
+  const portal = await renderPortal(
+    HeadlessWebPortal,
+    { capture, output },
+    undefined,
+    {},
+    { embedded: true, held: true },
+  );
+  try {
+    await portal.answer(busy);
+    await act(async () => sleep(connectionGraceMs + 100));
+    assert($('.light-card') && $('.setup-card'), 'Home stays');
+    assert.equal($('.connection').textContent, 'Reconnecting…');
+    assert(!document.body.textContent.includes(busy.message));
+  } finally {
+    await portal.unmount();
+  }
+});
+
+test('without a state in the page, a busy stream says Prysm is busy and retrying, not the server’s text', async () => {
+  const busy = { kind: 'busy', message: 'too many state streams' };
+  const portal = await renderPortal(
+    HeadlessWebPortal,
+    { capture, output },
+    undefined,
+    {},
+    { held: true },
+  );
+  try {
+    await portal.answer(busy);
+    await act(async () => sleep(connectionGraceMs + 100));
+    const message = $('.skeleton-message').textContent;
+    assert.equal(message, 'Prysm is busy. Trying again…');
+    assert(!document.body.textContent.includes(busy.message));
+  } finally {
+    await portal.unmount();
+  }
+});
+
 test('without a state in the page, Home waits in its own frame, says so only once the wait lasts, and the cards take the blocks’ places', async () => {
   const portal = await renderPortal(
     HeadlessWebPortal,

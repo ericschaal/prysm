@@ -82,9 +82,11 @@ filtered by `RUST_LOG` ([logs](debugging.md#logs)). The portal is reachable
 on the LAN without a password and refuses browser pages from other sites
 unless allowed; see
 [portal access](../../crates/surfaces/web-portal/HTTP-CONTRACT.md#access).
-Hosts print the portal URL, reconcile with the lights at startup (`--start`
+When the portal runs (not under `--no-portal`), hosts print its URL. With a
+valid settings file, they reconcile with the lights at startup (`--start`
 requests Screen sync; see
-[settings ownership](control-api.md#settings-ownership)), report state changes
+[settings ownership](control-api.md#settings-ownership)); a missing,
+unconfigured or invalid file leaves the host idle. Hosts report state changes
 on stderr and stop on SIGINT/SIGTERM (the TUI also on `q`). A second SIGINT or SIGTERM
 while they shut down exits at once, without finishing the stop; FFmpeg
 children of the `file` source are killed then too.
