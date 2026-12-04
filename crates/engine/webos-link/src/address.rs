@@ -3,7 +3,7 @@
 use http::Uri;
 use prysm_ports::CAPTURE_STREAM_PATH;
 use serde::{Deserialize, Serialize};
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::str::FromStr;
 
 /// How a [`PrysmAddress`] is reached.
@@ -123,22 +123,36 @@ impl FromStr for PrysmAddress {
             return Err(format!("needs only the address, without a path, {EXAMPLE}"));
         }
         let bracketed = authority.host();
-        let host = bracketed
+        let v6 = bracketed
             .strip_prefix('[')
-            .and_then(|v6| v6.strip_suffix(']'))
-            .unwrap_or(bracketed);
+            .and_then(|v6| v6.strip_suffix(']'));
+        let host = v6.unwrap_or(bracketed);
         if host.is_empty() {
             return Err(format!("needs a host, {EXAMPLE}"));
         }
-        let port = match authority.port_u16() {
-            Some(0) => return Err(format!("needs a port other than 0, {EXAMPLE}")),
-            Some(port) => port,
-            // `http` yields no port for an unreadable one: only a bare host
-            // may fall back to the scheme's default.
-            None if authority.as_str().len() > bracketed.len() => {
-                return Err(format!("needs a port from 1 to 65535, {EXAMPLE}"));
+        if v6.is_some_and(|v6| v6.parse::<Ipv6Addr>().is_err()) {
+            return Err(format!(
+                "needs an IPv6 address in brackets, not {bracketed}, {EXAMPLE}"
+            ));
+        }
+        // `http` drops text between `]` and `:` and reads a signed port:
+        // the authority must be the host, then nothing or `:` and digits.
+        let after_host = authority
+            .as_str()
+            .strip_prefix(bracketed)
+            .expect("`http` takes the host from the start of the authority");
+        let port = match after_host.strip_prefix(':') {
+            None if after_host.is_empty() => scheme.default_port(),
+            None => {
+                return Err(format!(
+                    "needs only :port after the host {bracketed}, not {after_host}, {EXAMPLE}"
+                ));
             }
-            None => scheme.default_port(),
+            Some(digits) => match digits.parse::<u16>() {
+                Ok(0) => return Err(format!("needs a port other than 0, {EXAMPLE}")),
+                Ok(port) if digits.bytes().all(|b| b.is_ascii_digit()) => port,
+                _ => return Err(format!("needs a port from 1 to 65535, {EXAMPLE}")),
+            },
         };
         if host.parse::<IpAddr>().is_ok_and(|ip| ip.is_unspecified()) {
             return Err(format!("needs Prysm's address, not {host}"));
@@ -226,6 +240,11 @@ mod tests {
             "http://prysm.local/api",
             "http://prysm.local/?x",
             "http://user@prysm.local",
+            "http://[fd00::20]junk:8787",
+            "http://[fd00::20]junk",
+            "http://prysm.local:+8787",
+            "http://[prysm.local]:8787",
+            "http://[:]:8787",
         ] {
             assert!(bad.parse::<PrysmAddress>().is_err(), "{bad}");
         }
@@ -239,6 +258,23 @@ mod tests {
             ("http://prysm.local:", "needs a port"),
             ("http://:8787", "needs a host"),
             ("http://[]:8787", "needs a host"),
+            ("http://prysm.local:+8787", "needs a port"),
+            (
+                "http://[prysm.local]:8787",
+                "needs an IPv6 address in brackets, not [prysm.local]",
+            ),
+            (
+                "http://[:]:8787",
+                "needs an IPv6 address in brackets, not [:]",
+            ),
+            (
+                "http://[fd00::20]junk",
+                "needs only :port after the host [fd00::20], not junk",
+            ),
+            (
+                "http://[fd00::20]junk:8787",
+                "needs only :port after the host [fd00::20], not junk:8787",
+            ),
         ] {
             let reason = bad.parse::<PrysmAddress>().unwrap_err();
             assert!(reason.starts_with(error), "{bad}: {reason}");
