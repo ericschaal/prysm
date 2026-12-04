@@ -11,8 +11,7 @@ breaking change). A title that is not one drops the change, and its version
 bump, from the changelog; the `pr-title` check in
 [CI](../../.github/workflows/pr-title.yml) fails such a title. Keep the
 branch's commits conventional too: although they are discarded on merge, a
-single-commit PR's title defaults to that commit's subject. Gas Town opens,
-reviews and merges the pull requests.
+single-commit PR's title defaults to that commit's subject.
 
 ## Code
 
