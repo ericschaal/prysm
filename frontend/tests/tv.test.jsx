@@ -730,6 +730,16 @@ test('addresses: Prysm addresses from what a user types', () => {
   assert.deepEqual(prysmAddress(''), { value: null });
   assert('error' in prysmAddress('http://prysm.local/portal'));
   assert('error' in prysmAddress('ftp://prysm'));
+  assert('error' in prysmAddress('192.168.1.20:0'));
+  assert('error' in prysmAddress('192.168.1.20:65536'));
+  assert('error' in prysmAddress('192.168.1.20:99999'));
+  assert('error' in prysmAddress('http://[fd00::2]:0'));
+  assert.deepEqual(prysmAddress('192.168.1.20:1'), {
+    value: 'http://192.168.1.20:1',
+  });
+  assert.deepEqual(prysmAddress('192.168.1.20:65535'), {
+    value: 'http://192.168.1.20:65535',
+  });
   assert.equal(
     localPortal('http://192.168.1.5:8787/'),
     'http://127.0.0.1:8787',
@@ -1897,6 +1907,19 @@ test('saving a Prysm address checks that a portal answers there, and only warns'
     await save({ block: true, probe: () => Promise.resolve(true) }),
     refused,
   );
+  // A busy portal decoded the request, so CORS allowed it: no probe, no warning.
+  let probes = 0;
+  assert.equal(
+    await save({
+      block: { kind: 'busy', message: 'too many viewers' },
+      probe: () => {
+        probes++;
+        return Promise.resolve(true);
+      },
+    }),
+    '',
+  );
+  assert.equal(probes, 0);
   assert.equal(await save({}), '', 'a portal answers: nothing to report');
 });
 
