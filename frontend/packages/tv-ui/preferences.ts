@@ -35,17 +35,39 @@ export function prysmAddress(
     ? text
     : `http://${text}${/:\d+$/.test(text) && !/^\[[^\]]*\]$/.test(text) ? '' : `:${PORTAL_PORT}`}`;
   const origin =
-    /^https?:\/\/(?:\[[0-9a-f:.]+\]|[^\s/?#@[\]:]+)(?::(\d{1,5}))?$/i.exec(
+    /^https?:\/\/(\[[0-9a-f:.]+\]|[^\s/?#@[\]:]+)(?::(\d{1,5}))?$/i.exec(
       withScheme,
     );
-  const port = origin?.[1] === undefined ? undefined : Number(origin[1]);
+  const [, host = '', portText] = origin ?? [];
+  const port = portText === undefined ? undefined : Number(portText);
   if (!origin || (port !== undefined && (port < 1 || port > 65535)))
     return {
       error: 'That doesn’t look like an address. Try one like 192.168.1.20.',
     };
+  if (isAnyAddress(host))
+    return {
+      error:
+        'That address can’t reach Prysm. Type the address of the computer running Prysm, like 192.168.1.20.',
+    };
   return {
     value: withScheme.replace(/^[a-z]+/i, (scheme) => scheme.toLowerCase()),
   };
+}
+
+/**
+ * Whether `host` is `0.0.0.0` or a bracketed IPv6 literal of only zero groups
+ * (`[::]`): a server binds these, a client cannot reach them, and the service
+ * refuses to save them.
+ */
+function isAnyAddress(host: string): boolean {
+  if (host === '0.0.0.0') return true;
+  return (
+    host.startsWith('[') &&
+    host
+      .slice(1, -1)
+      .split(/[:.]/)
+      .every((group) => /^0*$/.test(group))
+  );
 }
 
 /**
