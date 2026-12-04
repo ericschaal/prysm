@@ -1897,6 +1897,19 @@ test('saving a Prysm address checks that a portal answers there, and only warns'
     await save({ block: true, probe: () => Promise.resolve(true) }),
     refused,
   );
+  // A busy portal decoded the request, so CORS allowed it: no probe, no warning.
+  let probes = 0;
+  assert.equal(
+    await save({
+      block: { kind: 'busy', message: 'too many viewers' },
+      probe: () => {
+        probes++;
+        return Promise.resolve(true);
+      },
+    }),
+    '',
+  );
+  assert.equal(probes, 0);
   assert.equal(await save({}), '', 'a portal answers: nothing to report');
 });
 

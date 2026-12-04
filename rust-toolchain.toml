@@ -3,6 +3,6 @@
 # carries the same version (an xtask test checks it), and `cargo xtask
 # doctor` reads it. CI jobs add the targets they need (armv7 for the TV).
 [toolchain]
-channel = "1.99.1"
+channel = "1.100.1"
 profile = "minimal"
 components = ["clippy", "rustfmt"]
