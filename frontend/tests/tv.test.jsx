@@ -4138,7 +4138,16 @@ test('a refused address can be corrected in the same form', async (t) => {
   await tv.click('primary');
   tv.supervisor.failNext('setPreferences', 'service refused');
   await tv.type('prysm-address-input', ' example.local ');
-  await tv.submit('prysm-address-input');
+  const apply = tv.el('prysm-address-input-apply');
+  apply.focus();
+  tv.supervisor.hold();
+  await tv.click(apply.id);
+  assert.equal(apply.disabled, false);
+  assert.equal(apply.getAttribute('aria-disabled'), 'true');
+  await act(async () => tv.supervisor.release());
+  await settle();
+  assert.equal(tv.focus(), apply.id);
+  assert.equal(tv.text('dialog-back'), 'Cancel');
   assert.equal(tv.el('prysm-address-input').value, ' example.local ');
   assert.match(tv.text('prysm-address-input-error'), /Couldn’t save/);
   await tv.type('prysm-address-input', 'other.local');
@@ -4157,6 +4166,8 @@ test('a delayed save belongs to the form that submitted it', async (t) => {
   await tv.type('prysm-address-input', 'example.local');
   await tv.submit('prysm-address-input');
   await tv.submit('prysm-address-input');
+  assert.equal(tv.text('dialog-back'), 'Close');
+  assert.match(tv.el('modal').textContent, /saving will continue/i);
   await tv.click('dialog-back');
   await tv.click('prysm-address');
   await tv.type('prysm-address-input', 'replacement.local');

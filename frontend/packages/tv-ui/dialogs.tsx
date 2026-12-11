@@ -82,13 +82,15 @@ function AddressForm({
           {error}
         </p>
       ) : (
-        <p className="notice">{' '}</p>
+        <p className="notice" role="status">
+          {pending ? 'Saving will continue if you close this form.' : ' '}
+        </p>
       )}
       <div className="dialog-actions" data-row="form">
         <button
           id={`${id}-apply`}
           type="submit"
-          disabled={pending}
+          aria-disabled={pending || undefined}
           className="primary"
         >
           Use this address
@@ -99,7 +101,7 @@ function AddressForm({
           className="tonal"
           onClick={close}
         >
-          Cancel
+          {pending ? 'Close' : 'Cancel'}
         </button>
       </div>
     </form>
