@@ -185,6 +185,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bracketed_addresses() {
+        let cases: Vec<(&str, bool)> =
+            serde_json::from_str(include_str!("../tests/fixtures/bracketed-addresses.json"))
+                .unwrap();
+        for (address, valid) in cases {
+            assert_eq!(address.parse::<PrysmAddress>().is_ok(), valid, "{address}");
+        }
+    }
+
+    #[test]
     fn default_ports_and_the_stream_url() {
         for (text, port, shown, stream) in [
             (

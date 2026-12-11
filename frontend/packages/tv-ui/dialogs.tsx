@@ -34,30 +34,40 @@ function AddressForm({
   close,
 }: {
   address: string | null;
-  save: (address: string | null) => void;
+  save: (address: string | null) => Promise<boolean>;
   close: () => void;
 }) {
   const id = 'prysm-address-input';
   const [text, setText] = useState(address ?? '');
   const [error, setError] = useState<string | null>(null);
-  function submit(event: FormEvent) {
+  const [pending, setPending] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
+    const form = event.currentTarget;
     const result = prysmAddress(text);
     if ('error' in result) {
       setError(result.error);
       return;
     }
-    save(result.value);
-    close();
+    setPending(true);
     setError(null);
+    const saved = await save(result.value);
+    if (!form.isConnected) return;
+    if (saved) close();
+    else {
+      setPending(false);
+      setError('Couldn’t save this address. Check it and try again.');
+    }
   }
   return (
-    <form onSubmit={submit} noValidate>
+    <form onSubmit={(event) => void submit(event)} noValidate>
       <label htmlFor={id}>Address</label>
       <input
         id={id}
         type="text"
         inputMode="url"
+        readOnly={pending}
         value={text}
         placeholder="192.168.1.20"
         spellCheck={false}
@@ -75,7 +85,12 @@ function AddressForm({
         <p className="notice">{' '}</p>
       )}
       <div className="dialog-actions" data-row="form">
-        <button id={`${id}-apply`} type="submit" className="primary">
+        <button
+          id={`${id}-apply`}
+          type="submit"
+          disabled={pending}
+          className="primary"
+        >
           Use this address
         </button>
         <button
@@ -106,7 +121,7 @@ export function Dialogs({
   modal: Ref<HTMLDivElement>;
   tv: TvServiceView;
   slim: boolean;
-  setPrysmAddress: (address: string | null) => void;
+  setPrysmAddress: (address: string | null) => Promise<boolean>;
   openDialog: (dialog: DialogId) => void;
   closeDialog: () => void;
   dismiss: () => void;
