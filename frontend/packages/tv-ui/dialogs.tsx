@@ -1,7 +1,7 @@
 /** The TV app's dialogs: the Prysm address, service options, diagnostics, removal and closing. */
 import { useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { diagnostics } from './diagnostics';
-import { prysmAddress, shown } from './preferences';
+import { prysmAddress } from './preferences';
 import type { TvServiceView } from './service';
 
 export type DialogId =
@@ -38,7 +38,7 @@ function AddressForm({
   close: () => void;
 }) {
   const id = 'prysm-address-input';
-  const [text, setText] = useState(() => (address ? shown(address) : ''));
+  const [text, setText] = useState(address ?? '');
   const [error, setError] = useState<string | null>(null);
   function submit(event: FormEvent) {
     event.preventDefault();

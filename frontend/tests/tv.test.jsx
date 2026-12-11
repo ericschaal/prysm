@@ -1944,9 +1944,33 @@ test('the Prysm address is explicit: invalid text is explained and Back keeps th
   await tv.click('prysm-address');
   assert.equal(
     tv.el('prysm-address-input').value,
-    '192.168.1.30:8787',
-    'edited as it is shown',
+    'http://192.168.1.30:8787',
+    'edited as it is saved, scheme included',
   );
+});
+
+test('confirming an unchanged Prysm address saves the same origin', async (t) => {
+  for (const [saved, displayed] of [
+    ['http://prysm.local', 'prysm.local'],
+    ['https://prysm.home', 'https://prysm.home'],
+    ['http://192.168.1.20:9000', '192.168.1.20:9000'],
+  ]) {
+    const tv = await mountTv(t, {
+      supervisor: { preferences: { prysm_address: saved } },
+    });
+    assert.equal(tv.text('prysm-address-value'), displayed, saved);
+    await tv.click('prysm-address');
+    assert.equal(tv.el('prysm-address-input').value, saved, saved);
+    await tv.submit('prysm-address-input');
+    await settle();
+    assert(!tv.el('modal'), saved);
+    const sent = tv.supervisor.calls.find(
+      (call) => call.method === 'setPreferences',
+    ).payload;
+    assert.equal(sent.prysm_address, saved, 'the port is kept');
+    assert.equal(tv.supervisor.state().preferences.prysm_address, saved);
+    await tv.unmount();
+  }
 });
 
 test('saving a Prysm address checks that a portal answers there, and only warns', async (t) => {
