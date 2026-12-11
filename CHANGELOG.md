@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.0.1](https://github.com/ericschaal/prysm/compare/v1.0.0...v1.0.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **application-client:** retry the state stream when the portal refuses it as busy ([4956ca9](https://github.com/ericschaal/prysm/commit/4956ca95d6deea229d36eac140704cb9ee1a2da4))
+* **application-client:** retry the state stream when the portal refuses it as busy (prysm-clq) ([049dca8](https://github.com/ericschaal/prysm/commit/049dca8a8c253a29bf3f6fd9bfa946bb68b1e6d5))
+* **capture-device:** a device directory created just before its watch is no longer missed ([63c9529](https://github.com/ericschaal/prysm/commit/63c9529709545e0b152a1487fe180caed78af845))
+* **capture-webos-sys:** build fuzz surface without field reassignment (prysm-ly7) ([ff29603](https://github.com/ericschaal/prysm/commit/ff2960384b881df1218ca6acc90d8fc8a7383d8c))
+* **deps:** patch vulnerable Rust and frontend dependencies ([a645943](https://github.com/ericschaal/prysm/commit/a6459430e319461038f1e9737e5fd8d7570f1066))
+* **docs:** check links only in tracked Markdown (prysm-2ga) ([c1ef537](https://github.com/ericschaal/prysm/commit/c1ef537360406e8c78ad97e3c4f7f35ac1a6b696))
+* **docs:** check links only in tracked Markdown (prysm-2ga) ([d864303](https://github.com/ericschaal/prysm/commit/d86430314ce7f993137e6ac41ac09ec946d36eae))
+* **ports:** name the right reason for an invalid capture width (prysm-a7g) ([334e370](https://github.com/ericschaal/prysm/commit/334e37092210b129f7a7df05ba4b5b6e0a818ed4))
+* **ports:** name the right reason for an invalid capture width (prysm-a7g) ([be1f73f](https://github.com/ericschaal/prysm/commit/be1f73fbf7b68f588c71f6bf6bdcbd83e5e36bf8))
+* **runtime:** signal stop before closing screen capture (prysm-eq1) ([#156](https://github.com/ericschaal/prysm/issues/156)) ([bc2c7c2](https://github.com/ericschaal/prysm/commit/bc2c7c2f5546e0953e9c73691d3c3c6f029713d4))
+* **tv-ui:** keep the saved port when confirming an unchanged Prysm address (prysm-yaa) ([#155](https://github.com/ericschaal/prysm/issues/155)) ([8baaaba](https://github.com/ericschaal/prysm/commit/8baaaba75c5a762388071315238950eb56aace4c))
+* **tv-ui:** refuse ports outside 1-65535 in the Prysm address (prysm-4vw) ([#134](https://github.com/ericschaal/prysm/issues/134)) ([aae2b4a](https://github.com/ericschaal/prysm/commit/aae2b4ac9621b08c0dfb331c8c72ac0863523ef4))
+* **tv-ui:** refuse unspecified IP hosts (0.0.0.0, [::]) in the Prysm address (prysm-3mz) ([#138](https://github.com/ericschaal/prysm/issues/138)) ([540f11b](https://github.com/ericschaal/prysm/commit/540f11ba966fab587dbb1d186f206921c96122b0))
+* **tv-ui:** say a busy portal is retrying, without probing it (prysm-clq) ([a176b25](https://github.com/ericschaal/prysm/commit/a176b25f56ef618a28a8a96e61322a519641a368))
+* **tv-ui:** treat a busy portal as answering when an address is saved (prysm-qsi) ([#132](https://github.com/ericschaal/prysm/issues/132)) ([d91cc3d](https://github.com/ericschaal/prysm/commit/d91cc3dedbff093c933ea50b723d621e3aa98bf6))
+* **web-portal:** say Prysm is busy while a busy state stream retries (prysm-3ma) ([#135](https://github.com/ericschaal/prysm/issues/135)) ([e74fbc8](https://github.com/ericschaal/prysm/commit/e74fbc882f1a1844eed79520cb2b8c95fae5428d))
+* **webos-link:** accept only host[:digits] with a real IPv6 address in brackets (prysm-eb1) ([#133](https://github.com/ericschaal/prysm/issues/133)) ([f9864ff](https://github.com/ericschaal/prysm/commit/f9864ff2ed4bd00b994b4c9da7c89d50d3cb1502))
+* **webos-link:** reject a Prysm address with an unreadable port or empty host ([29e14c3](https://github.com/ericschaal/prysm/commit/29e14c3ea7d83e07a463a87f4560f969b5a856d2))
+* **webos-link:** reject a Prysm address with an unreadable port or empty host (prysm-6rd) ([3f01fce](https://github.com/ericschaal/prysm/commit/3f01fce87adc476196c5533598bac39a42c2c445))
+* **webos-link:** reject an empty bracketed host (prysm-6rd) ([b44625b](https://github.com/ericschaal/prysm/commit/b44625bb0d6ac3486d07c86e203aa6f376ae7278))
+* **xtask:** report checks run and skipped (prysm-vk5) ([#150](https://github.com/ericschaal/prysm/issues/150)) ([8775990](https://github.com/ericschaal/prysm/commit/8775990f6fe555ba508297266b3a5c33420bb8e2))
+
 ## [1.0.0](https://github.com/ericschaal/prysm/compare/v1.0.0-rc.4...v1.0.0) (2026-12-01)
 
 
