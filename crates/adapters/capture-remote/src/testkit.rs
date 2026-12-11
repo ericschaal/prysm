@@ -326,7 +326,6 @@ fn in_process_trusting(test: &str, name: &str, authority: &Path) -> bool {
 /// The test certificate cannot be loaded or loopback cannot be bound.
 #[must_use]
 pub fn tls_proxy(upstream: SocketAddr) -> SocketAddr {
-    let _ = rustls::crypto::ring::default_provider().install_default();
     let certificates = CertificateDer::pem_file_iter(tls_fixture("server.pem"))
         .unwrap()
         .collect::<std::result::Result<Vec<_>, _>>()

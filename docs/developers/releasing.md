@@ -117,9 +117,19 @@ contract (timings, colours produced).
    [release-please.yml](../../.github/workflows/release-please.yml) keeps a
    release pull request open with the next version and the changelog: `fix:`
    bumps the patch, `feat:` the minor, a breaking change (`!`) the major.
-   **To choose the version yourself**, merge a pull request by hand and put a
-   `Release-As` footer in the squash commit message (the repository default
-   is a blank body, and a footer in a branch commit is discarded):
+   **To choose the version yourself**, use a separate pull request from the
+   release pull request. Merge it to `main` after the last release and before
+   merging the release pull request. When you're ready to pin the version, use
+   the next ordinary pull request whose description has no
+   `BEGIN_COMMIT_OVERRIDE` block. An override replaces the squash commit
+   message that Release Please reads, and an older squash commit can fall
+   outside its limited scan.
+
+   Leave auto-merge off and keep that pull request out of any merge queue or
+   other merge automation. An automatic squash uses the repository's blank
+   default body and loses the footer. Use **Squash and merge** yourself and
+   type the footer into the commit message body in GitHub's merge dialog. A
+   footer in a branch commit is discarded.
 
    ```text
    Release-As: 1.2.3
@@ -137,10 +147,10 @@ contract (timings, colours produced).
 
    Release Please has no step that turns a published candidate into the final
    version: the final version is the next release, made by a pull request
-   that sets `"prerelease": false`. Check the version in the release pull
-   request's title before merging it.
-2. Review and merge the release pull request. Release Please then creates the
-   tag `v<version>` and a draft GitHub release with the changelog.
+   that sets `"prerelease": false`.
+2. Check that the release pull request's title shows the version you want,
+   then review and merge it. Release Please then creates the tag
+   `v<version>` and a draft GitHub release with the changelog.
 3. The tag starts [release.yml](../../.github/workflows/release.yml):
    - `prepare`: the tag's commit must be on `main`, and `check-release.py`
      must pass for the tag;

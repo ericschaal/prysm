@@ -118,7 +118,7 @@ test('slim: the Prysm address row saves a new address', async ({ page }) => {
   await press(page, 'Enter');
   const input = page.locator('#prysm-address-input');
   await expect(input).toBeFocused();
-  await expect(input).toHaveValue('192.168.1.20:8787');
+  await expect(input).toHaveValue('http://192.168.1.20:8787');
   // Typing is the TV's on-screen keyboard; Playwright fills the field.
   await input.fill('192.168.1.30');
   await press(page, 'ArrowDown');
