@@ -188,6 +188,7 @@ impl SessionWorker {
         .unwrap_or_else(Exit::Failed);
 
         let exit = normalize_exit(exit, stop);
+        flags.request_stop();
         let capture = CaptureCleanup::after_stream(capture, &exit);
         let output = output.cleanup_after(&exit);
         let _ = self.notices.send(Notice::Ended(exit));
