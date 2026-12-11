@@ -184,10 +184,14 @@ export function TvApp({
   async function setPrysmAddress(address: string | null) {
     checkRef.current += 1;
     const check = checkRef.current;
-    if (!(await tv.set({ prysm_address: address })) || !address) return;
-    const reach = await checkPortal(address, portalOptions);
-    if (reach !== 'ok' && check === checkRef.current)
-      say(addressWarning(reach), true);
+    const saved = await tv.set({ prysm_address: address });
+    if (saved && address) {
+      void checkPortal(address, portalOptions).then((reach) => {
+        if (reach !== 'ok' && check === checkRef.current)
+          say(addressWarning(reach), true);
+      });
+    }
+    return saved;
   }
 
   function primary() {
@@ -407,7 +411,7 @@ export function TvApp({
           modal={nav.modal}
           tv={tv}
           slim={slim}
-          setPrysmAddress={(address) => void setPrysmAddress(address)}
+          setPrysmAddress={setPrysmAddress}
           closeDialog={nav.closeDialog}
           openDialog={nav.openDialog}
           dismiss={nav.dismiss}
