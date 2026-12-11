@@ -5,7 +5,9 @@ Prysm turns screen colours into WLED LED colours. One Cargo workspace
 workspace in `frontend/`, packaging in `packaging/`. It builds two desktop hosts
 (`prysm-headless`, `prysm-tui`) and two LG webOS TV packages (full, slim).
 
-Work arrives as beads. `bd prime` gives the beads workflow; follow it.
+Work from the task the user or Factory assigns. Factory owns the backlog and all
+Beads updates. Use `factory plan` to file or change work. Report blockers and
+follow-ups to the user or in your Factory result. Do not run `bd` or `gt`.
 
 Follow the [contribution guidelines](docs/developers/guidelines.md): they are
 the rules for code, commits and docs. Run `cargo xtask check` before opening a
@@ -13,9 +15,9 @@ pull request. Use non-interactive flags (`cp -f`, `rm -f`,
 `ssh -o BatchMode=yes`); a prompt hangs an agent.
 
 The dev TV, WLED light and Pi bench are single devices in the owner's home. Use
-one only when the bead records the owner's go-ahead; otherwise leave it alone
-and stop, reporting that the owner's go-ahead is needed. Addresses:
-`bd memories hardware`.
+one only when the assigned task records the owner's go-ahead. If approval is
+missing, stop and report that it is needed. If an approved task lacks connection
+details, ask the owner for them.
 
 ## Reference
 
