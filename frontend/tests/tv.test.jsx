@@ -4112,6 +4112,10 @@ test('malformed bracketed address stays in the form without a save', async (t) =
   await tv.click('prysm-address-input-apply');
   assert.ok(tv.el('modal'), 'address form remains open');
   assert.equal(tv.el('prysm-address-input').value, '[abcd]');
+  assert.equal(
+    tv.el('prysm-address-input').getAttribute('aria-invalid'),
+    'true',
+  );
   assert.match(
     tv.text('prysm-address-input-error'),
     /doesn’t look like an address/,
@@ -4149,7 +4153,14 @@ test('a refused address can be corrected in the same form', async (t) => {
   assert.equal(tv.focus(), apply.id);
   assert.equal(tv.text('dialog-back'), 'Cancel');
   assert.equal(tv.el('prysm-address-input').value, ' example.local ');
-  assert.match(tv.text('prysm-address-input-error'), /Couldn’t save/);
+  assert.equal(
+    tv.el('prysm-address-input').hasAttribute('aria-invalid'),
+    false,
+  );
+  assert.match(
+    tv.text('prysm-address-input-error'),
+    /Couldn’t save.*Try again/,
+  );
   await tv.type('prysm-address-input', 'other.local');
   await tv.submit('prysm-address-input');
   assert(!tv.el('modal'));

@@ -39,7 +39,10 @@ function AddressForm({
 }) {
   const id = 'prysm-address-input';
   const [text, setText] = useState(address ?? '');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{
+    kind: 'validation' | 'save';
+    message: string;
+  } | null>(null);
   const [pending, setPending] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -47,7 +50,7 @@ function AddressForm({
     const form = event.currentTarget;
     const result = prysmAddress(text);
     if ('error' in result) {
-      setError(result.error);
+      setError({ kind: 'validation', message: result.error });
       return;
     }
     setPending(true);
@@ -57,7 +60,10 @@ function AddressForm({
     if (saved) close();
     else {
       setPending(false);
-      setError('Couldn’t save this address. Check it and try again.');
+      setError({
+        kind: 'save',
+        message: 'Couldn’t save this address. Try again.',
+      });
     }
   }
   return (
@@ -73,13 +79,13 @@ function AddressForm({
         spellCheck={false}
         autoComplete="off"
         autoCapitalize="off"
-        aria-invalid={error ? true : undefined}
+        aria-invalid={error?.kind === 'validation' || undefined}
         aria-describedby={error ? `${id}-error` : undefined}
         onChange={(event) => setText(event.target.value)}
       />
       {error ? (
         <p id={`${id}-error`} className="notice error" role="alert">
-          {error}
+          {error.message}
         </p>
       ) : (
         <p className="notice" role="status">
