@@ -82,6 +82,6 @@ export function localPortal(portal: string | null | undefined): string | null {
   return `http://127.0.0.1:${match[1] ?? '80'}`;
 }
 
-/** An address as people read and type it: no `http://`, no trailing slash. */
+/** An address as people read it: no `http://`, no trailing slash. */
 export const shown = (address: string) =>
   address.replace(/^http:\/\//i, '').replace(/\/+$/, '');

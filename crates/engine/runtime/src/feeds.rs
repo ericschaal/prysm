@@ -180,13 +180,14 @@ impl Feeds {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::null::{NullOutput, NullSettings};
+    use crate::fakes::{CallLog, FakeOutputSettings, FakeOutputs};
+    use crate::null::NullSettings;
     use crate::session::{IdleDecision, Notice, Session, Start};
     use crate::stats::Stats;
     use prysm_core::{Config, PixelFormat};
     use prysm_ports::{
-        AdapterSettings, Error, FrameSource, OpenIntent, OutputFactory, Pull, Registry, Result,
-        SourceFactory, ValidationError,
+        AdapterSettings, Error, FrameSource, Hangup, OpenIntent, OutputFactory, Pull, Registry,
+        Result, SourceFactory, ValidationError,
     };
     use std::time::Duration;
 
@@ -212,15 +213,20 @@ mod tests {
         adapter.claim().unwrap()
     }
 
-    async fn open_capture(feeds: &Feeds) -> (Session, Arc<AtomicUsize>) {
+    fn open_capture(feeds: &Feeds) -> (Session, Arc<AtomicUsize>) {
         let frames = Arc::new(AtomicUsize::new(0));
-        let session = open_source(feeds, Grey(frames.clone())).await;
+        let source = Grey(frames.clone());
+        let session = open_source(feeds, move |_| source, CallLog::new());
         (session, frames)
     }
 
-    struct SingleSource(std::sync::Mutex<Option<Box<dyn FrameSource>>>);
+    struct SingleSource<F>(std::sync::Mutex<Option<F>>);
 
-    impl SourceFactory for SingleSource {
+    impl<F, S> SourceFactory for SingleSource<F>
+    where
+        F: FnOnce(&Hangup) -> S + Send + 'static,
+        S: FrameSource + 'static,
+    {
         const KIND: &'static str = "single";
         type Settings = NullSettings;
 
@@ -228,33 +234,45 @@ mod tests {
             Ok(())
         }
 
-        fn open(&self, _: &NullSettings) -> Result<Box<dyn FrameSource>> {
-            Ok(self
+        fn open(&self, settings: &NullSettings) -> Result<Box<dyn FrameSource>> {
+            self.open_for_sync(settings, &Hangup::default())
+        }
+
+        fn open_for_sync(&self, _: &NullSettings, stop: &Hangup) -> Result<Box<dyn FrameSource>> {
+            let make = self
                 .0
                 .lock()
                 .unwrap()
                 .take()
-                .expect("one session per test source"))
+                .expect("one session per test source");
+            Ok(Box::new(make(stop)))
         }
     }
 
-    async fn open_source(feeds: &Feeds, source: impl FrameSource + 'static) -> Session {
+    fn open_source<F, S>(feeds: &Feeds, make: F, log: CallLog) -> Session
+    where
+        F: FnOnce(&Hangup) -> S + Send + 'static,
+        S: FrameSource + 'static,
+    {
         let mut registry = Registry::default();
-        registry.add_source(SingleSource(std::sync::Mutex::new(Some(Box::new(source)))));
-        registry.add_output(NullOutput);
+        registry.add_source(SingleSource(std::sync::Mutex::new(Some(make))));
+        registry.add_output(FakeOutputs(log));
         Session::start(
             ready_claim(),
             Start {
                 capture: registry
                     .source(&AdapterSettings::new(
-                        SingleSource::KIND,
+                        SingleSource::<F>::KIND,
                         &NullSettings::new(),
                     ))
                     .unwrap(),
                 output: registry
                     .output(&AdapterSettings::new(
-                        NullOutput::KIND,
-                        &NullSettings::new(),
+                        FakeOutputs::KIND,
+                        &FakeOutputSettings {
+                            name: "test".into(),
+                            ..Default::default()
+                        },
                     ))
                     .unwrap(),
                 config: Config::default(),
@@ -314,7 +332,7 @@ mod tests {
             pending: Some(pending),
             released,
         };
-        let mut session = open_source(&Feeds::default(), source).await;
+        let mut session = open_source(&Feeds::default(), move |_| source, CallLog::new());
         authorize_output(&mut session).await;
         assert!(matches!(session.next().await, Notice::OutputOpened));
         assert!(matches!(
@@ -326,8 +344,86 @@ mod tests {
         session.join().await;
     }
 
+    #[tokio::test]
+    async fn self_ended_sessions_signal_stop_before_capture_close() {
+        use crate::session_lifecycle::OutputRelease;
+        use crate::worker::Exit;
+        use prysm_ports::Stopping;
+        use tokio::sync::oneshot;
+
+        struct EndingSource {
+            fail: bool,
+            stop: Hangup,
+            closing: oneshot::Sender<bool>,
+        }
+
+        impl FrameSource for EndingSource {
+            fn next_frame(&mut self, _: Duration) -> Result<Pull> {
+                if self.fail {
+                    Err(Error::adapter("source stopped independently", Stopping))
+                } else {
+                    Ok(Pull::Ended)
+                }
+            }
+
+            fn close(self: Box<Self>) -> Result<()> {
+                let _ = self.closing.send(self.stop.is_cut());
+                Ok(())
+            }
+        }
+
+        for fail in [false, true] {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                let (closing, closed) = oneshot::channel();
+                let log = CallLog::new();
+                let mut session = open_source(
+                    &Feeds::default(),
+                    move |stop| EndingSource {
+                        fail,
+                        stop: stop.clone(),
+                        closing,
+                    },
+                    log.clone(),
+                );
+                authorize_output(&mut session).await;
+                assert!(matches!(session.next().await, Notice::OutputOpened));
+                assert!(closed.await.unwrap(), "stop must be set on entry to close");
+                match (fail, session.next().await) {
+                    (false, Notice::Ended(Exit::Ended)) => {}
+                    (true, Notice::Ended(Exit::Failed(error))) => {
+                        assert!(error.cause::<Stopping>().is_some());
+                    }
+                    _ => panic!("worker lost the source's exit reason"),
+                }
+                let Notice::CaptureClosed {
+                    released: true,
+                    decide_idle,
+                } = session.next().await
+                else {
+                    panic!("expected confirmed capture close")
+                };
+                assert_eq!(log.count("output.idle:test:Native"), 0);
+                decide_idle
+                    .send(IdleDecision {
+                        mode: OutputRelease::Automatic,
+                        known_power: None,
+                    })
+                    .unwrap();
+                let Notice::Finished(Ok(end)) = session.next().await else {
+                    panic!("expected worker completion")
+                };
+                end.capture.unwrap();
+                end.output.unwrap();
+                assert_eq!(log.count("output.idle:test:Native"), 1);
+                session.join().await;
+            })
+            .await
+            .expect("self-ended session must finish");
+        }
+    }
+
     async fn start(feeds: &Feeds) -> (Session, Arc<AtomicUsize>) {
-        let (mut session, frames) = open_capture(feeds).await;
+        let (mut session, frames) = open_capture(feeds);
         authorize_output(&mut session).await;
         assert!(matches!(session.next().await, Notice::OutputOpened));
         (session, frames)
@@ -413,7 +509,7 @@ mod tests {
 
     #[tokio::test]
     async fn stop_before_output_authorization_releases_capture_without_streaming() {
-        let (mut session, frames) = open_capture(&Feeds::default()).await;
+        let (mut session, frames) = open_capture(&Feeds::default());
         let Notice::CaptureOpened { authorize } = session.next().await else {
             panic!("expected authorization request")
         };
