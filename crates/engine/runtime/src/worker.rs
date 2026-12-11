@@ -22,7 +22,7 @@ pub(crate) struct Flags {
 }
 
 impl Flags {
-    fn request_stop(&self) {
+    pub(crate) fn request_stop(&self) {
         self.stop.store(true, Ordering::Release);
         self.stopping.cut();
     }
