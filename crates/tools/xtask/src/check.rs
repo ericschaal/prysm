@@ -187,8 +187,10 @@ pub fn run(groups: &[Group], keep_going: bool, with_docker: bool) -> Result<()> 
     }
     let started = Instant::now();
     let total = checks.len();
+    let mut ran = 0;
     let mut failed = Vec::new();
-    for (name, command) in checks {
+    for (index, (name, command)) in checks.into_iter().enumerate() {
+        ran = index + 1;
         eprintln!("==> {name}");
         let step_started = Instant::now();
         let result = command.and_then(process::run);
@@ -220,16 +222,20 @@ pub fn run(groups: &[Group], keep_going: bool, with_docker: bool) -> Result<()> 
         eprintln!("All {total} checks passed ({took}).");
         return Ok(());
     }
-    let stopped = if keep_going {
-        ""
+    bail!(failure_summary(&failed, ran, total, &took))
+}
+
+fn failure_summary(failed: &[&str], ran: usize, total: usize, took: &str) -> String {
+    let count = failed.len();
+    let names = failed.join(", ");
+    let skipped = total - ran;
+    if skipped > 0 {
+        format!(
+            "{count} of {total} checks failed ({took}): {names}; stopped after {ran}, {skipped} skipped (--keep-going runs the rest)"
+        )
     } else {
-        "; stopped there (--keep-going runs the rest)"
-    };
-    bail!(
-        "{} of {total} checks failed ({took}): {}{stopped}",
-        failed.len(),
-        failed.join(", ")
-    )
+        format!("{count} of {total} checks failed ({took}): {names}")
+    }
 }
 
 #[cfg(test)]
@@ -238,6 +244,30 @@ mod tests {
 
     fn position(step: Step) -> usize {
         Step::iter().position(|s| s == step).unwrap()
+    }
+
+    #[test]
+    fn early_failure_reports_checks_run_and_skipped() {
+        assert_eq!(
+            failure_summary(&["clippy"], 4, 20, "3s"),
+            "1 of 20 checks failed (3s): clippy; stopped after 4, 16 skipped (--keep-going runs the rest)"
+        );
+    }
+
+    #[test]
+    fn last_check_failure_has_no_skipped_checks() {
+        assert_eq!(
+            failure_summary(&["documentation links"], 20, 20, "3s"),
+            "1 of 20 checks failed (3s): documentation links"
+        );
+    }
+
+    #[test]
+    fn keep_going_reports_every_failure() {
+        assert_eq!(
+            failure_summary(&["clippy", "documentation links"], 20, 20, "3s"),
+            "2 of 20 checks failed (3s): clippy, documentation links"
+        );
     }
 
     #[test]
