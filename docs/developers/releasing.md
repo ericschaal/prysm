@@ -118,10 +118,12 @@ contract (timings, colours produced).
    release pull request open with the next version and the changelog: `fix:`
    bumps the patch, `feat:` the minor, a breaking change (`!`) the major.
    **To choose the version yourself**, use a separate pull request from the
-   release pull request. Release Please reads every commit since the last
-   release, so any pull request you merge to `main` after that release and
-   before merging the release pull request will work. The simplest choice is
-   the next ordinary pull request you planned to merge.
+   release pull request. Merge it to `main` after the last release and before
+   merging the release pull request. When you're ready to pin the version, use
+   the next ordinary pull request whose description has no
+   `BEGIN_COMMIT_OVERRIDE` block. An override replaces the squash commit
+   message that Release Please reads, and an older squash commit can fall
+   outside its limited scan.
 
    Leave auto-merge off and keep that pull request out of any merge queue or
    other merge automation. An automatic squash uses the repository's blank
