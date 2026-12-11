@@ -740,11 +740,86 @@ test('addresses: Prysm addresses from what a user types', () => {
   assert.deepEqual(prysmAddress('192.168.1.20:65535'), {
     value: 'http://192.168.1.20:65535',
   });
+  for (const anyAddress of [
+    '0.0.0.0',
+    '0.0.0.0:8787',
+    'http://0.0.0.0:8787',
+    'https://0.0.0.0',
+    '[::]',
+    '[::]:8787',
+    'http://[::]:9000',
+    '[0:0:0:0:0:0:0:0]',
+  ]) {
+    const result = prysmAddress(anyAddress);
+    assert('error' in result, anyAddress);
+    assert.match(result.error, /address of the computer running Prysm/);
+  }
+  assert.deepEqual(prysmAddress('10.0.0.1'), { value: 'http://10.0.0.1:8787' });
+  assert.deepEqual(prysmAddress('0.0.0.1'), { value: 'http://0.0.0.1:8787' });
+  assert.deepEqual(prysmAddress('[::1]'), { value: 'http://[::1]:8787' });
   assert.equal(
     localPortal('http://192.168.1.5:8787/'),
     'http://127.0.0.1:8787',
   );
   assert.equal(localPortal(null), null);
+});
+
+test('fake supervisor setPreferences enforces PrysmAddress rules', async () => {
+  const supervisor = fakeTvSupervisor({ flavor: 'slim' });
+  const service = lunaTvService(supervisor.bridge);
+  for (const [address, expectedReason] of [
+    ['http://0.0.0.0:8787', "needs Prysm's address, not 0.0.0.0"],
+    ['http://[::]:8787', "needs Prysm's address, not ::"],
+    [
+      'http://[0:0:0:0:0:0:0:0]:8787',
+      "needs Prysm's address, not 0:0:0:0:0:0:0:0",
+    ],
+    ['http://host:0', 'needs a port other than 0'],
+    ['http://host:65536', 'needs a port from 1 to 65535'],
+    ['http://host:abc', 'needs a port from 1 to 65535'],
+    ['http://host:', 'needs a port from 1 to 65535'],
+    [
+      'http://[nonsense]:8787',
+      'needs an IPv6 address in brackets, not [nonsense]',
+    ],
+    [
+      'http://[fd00::20]junk:8787',
+      'needs only :port after the host [fd00::20], not junk:8787',
+    ],
+    ['http://host/path', 'needs only the address, without a path'],
+    ['http://user@host', 'needs only the address, without a path'],
+    ['http://:8787', 'needs a host'],
+    ['ws://prysm.local', 'needs http:// or https://'],
+    ['', 'is not an address'],
+  ]) {
+    await assert.rejects(
+      service.setPreferences({ autostart: true, prysm_address: address }),
+      (error) => {
+        assert.equal(error.kind, 'refused', address);
+        assert.equal(error.errorKind, 'invalid_request', address);
+        assert(
+          error.message.includes(expectedReason),
+          `${address}: expected "${expectedReason}" in "${error.message}"`,
+        );
+        return true;
+      },
+      address,
+    );
+  }
+  assert.deepEqual(supervisor.state().preferences, { autostart: false });
+  for (const address of [
+    'http://192.168.1.20:8787',
+    'https://prysm.example.com',
+    'http://prysm.local/',
+    'http://[fd00::20]:8787',
+    'http://[::1]:8787',
+  ]) {
+    const saved = await service.setPreferences({
+      autostart: true,
+      prysm_address: address,
+    });
+    assert.equal(saved.preferences.prysm_address, address, address);
+  }
 });
 
 test('status card covers the supervisor states for both packages', () => {
