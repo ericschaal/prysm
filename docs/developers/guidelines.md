@@ -57,7 +57,7 @@ reviews and merges the pull requests.
 
 - `cargo xtask check` before every PR. It checks the Rust code for the
   platform it runs on; `--with-docker` also checks Linux from macOS. CI checks
-  Linux on every run and macOS on manual runs and releases.
+  both platforms.
 - Never symlink `frontend/node_modules` between checkouts: `cargo xtask`
   reinstalls the packages through the link.
 - TV tests run under the isolated

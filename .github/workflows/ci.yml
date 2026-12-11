@@ -26,9 +26,7 @@
 #   frontend/dist when it is there and a "not built" page in debug builds when
 #   not (crates/hosts/common/build.rs). Linux waits for the bundles, so it checks the
 #   real portal and builds the e2e binaries with it; macOS checks the same code
-#   without them and starts at once. macOS runs only on manual runs and
-#   releases: hosted macOS runners are often unavailable, and a pull request
-#   or push to main would wait for one and then be cancelled. `e2e`: the portal in Chromium and WebKit
+#   without them and starts at once. `e2e`: the portal in Chromium and WebKit
 #   against those binaries, and the TV app with remote keys in Chromium on its
 #   in-memory demo.
 # - `webos-armv7`: lints (clippy -D warnings) every TV crate that compiles
@@ -266,7 +264,6 @@ jobs:
 
   rust-macos:
     name: rust (macos-26)
-    if: github.event_name == 'workflow_dispatch' || inputs.release
     runs-on: macos-26
     timeout-minutes: 45
     steps:

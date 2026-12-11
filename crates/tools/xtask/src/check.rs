@@ -164,7 +164,7 @@ fn steps(groups: &[Group]) -> impl Iterator<Item = Step> {
 ///
 /// The Rust checks cover the host's platform only; `with_docker` also runs
 /// them for Linux in the Docker build image. Otherwise a note names the
-/// platform whose code was not checked here and when CI checks it.
+/// platform whose code was not checked here (CI checks both).
 pub fn run(groups: &[Group], keep_going: bool, with_docker: bool) -> Result<()> {
     if with_docker && cfg!(target_os = "linux") {
         bail!(
@@ -206,17 +206,13 @@ pub fn run(groups: &[Group], keep_going: bool, with_docker: bool) -> Result<()> 
     }
     if rust {
         let unchecked = if cfg!(target_os = "macos") {
-            (!linux_in_docker).then_some(
-                "Linux-only code was not checked (--with-docker checks it); CI checks it on every run",
-            )
+            (!linux_in_docker)
+                .then_some("Linux-only code was not checked (--with-docker checks it)")
         } else {
-            Some(
-                "macOS-only code was not checked; CI checks it on manual runs \
-                 (`gh workflow run ci.yml --ref <branch>`) and releases",
-            )
+            Some("macOS-only code was not checked")
         };
         if let Some(unchecked) = unchecked {
-            eprintln!("note: {unchecked}.");
+            eprintln!("note: {unchecked}; CI checks both platforms.");
         }
     }
     let took = process::duration(started.elapsed());
