@@ -23,8 +23,9 @@ pub(crate) struct Hardware {
 
 impl Hardware {
     pub(crate) fn new(width: u32, height: u32, fps: u32, bitrate: u32) -> Result<Self, H264Error> {
+        let stride = pitch(width).map_err(H264Error::Hardware)?;
         Ok(Self {
-            pipeline: Pipeline::new(width, height, pitch(width), fps, bitrate)
+            pipeline: Pipeline::new(width, height, stride, fps, bitrate)
                 .map_err(H264Error::Hardware)?,
             width,
             height,
