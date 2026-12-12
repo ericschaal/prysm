@@ -8,12 +8,15 @@ use std::fmt;
 pub enum SampleError {
     /// The frame has no pixels.
     Empty,
+    /// The requested preview cannot be allocated.
+    TooLarge,
 }
 
 impl From<SampleError> for &'static str {
     fn from(error: SampleError) -> Self {
         match error {
             SampleError::Empty => "the frame is empty",
+            SampleError::TooLarge => "the preview is too large",
         }
     }
 }
@@ -32,7 +35,8 @@ impl std::error::Error for SampleError {}
 /// frame are black.
 ///
 /// # Errors
-/// [`SampleError`]: the frame is empty.
+/// Returns [`SampleError::Empty`] if the frame is empty and
+/// [`SampleError::TooLarge`] if the requested preview cannot be allocated.
 pub fn sample_rgb(
     frame: &Frame,
     area: Viewport,
@@ -42,10 +46,18 @@ pub fn sample_rgb(
     if frame.width() == 0 || frame.height() == 0 {
         return Err(SampleError::Empty);
     }
+    let row_width = usize::try_from(width).map_err(|_| SampleError::TooLarge)?;
+    let row_count = usize::try_from(height).map_err(|_| SampleError::TooLarge)?;
+    let count = row_width
+        .checked_mul(row_count)
+        .ok_or(SampleError::TooLarge)?;
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(count)
+        .map_err(|_| SampleError::TooLarge)?;
     let view = PixelView::new(frame);
-    let mut pixels = Vec::with_capacity(width as usize * height as usize);
     for y in 0..height {
-        let row_end = pixels.len() + width as usize;
+        let row_end = pixels.len() + row_width;
         let sy = area.y.saturating_add(scale(y, area.height, height));
         if sy < frame.height() {
             let xs = (0..width)
@@ -222,6 +234,15 @@ mod tests {
             height: 2,
         };
         assert_eq!(sample_rgb(&frame, far, 2, 2).unwrap(), [[0; 3]; 4]);
+    }
+
+    #[test]
+    fn oversized_previews_are_errors() {
+        let frame = coordinates(1, 1);
+        assert_eq!(
+            sample_rgb(&frame, full(&frame), u32::MAX, u32::MAX),
+            Err(SampleError::TooLarge)
+        );
     }
 
     #[test]
