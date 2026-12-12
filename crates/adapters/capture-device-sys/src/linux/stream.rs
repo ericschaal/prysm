@@ -172,6 +172,18 @@ fn raw<'a>(request: Request<'a>, kind: &'a mut u32) -> (v4l2::vidioc::_IOC_TYPE,
     }
 }
 
+fn frame_length(length: usize, mapped: usize) -> io::Result<usize> {
+    if length > mapped {
+        Err(io::Error::other("capture frame exceeds its mapped buffer"))
+    } else if length > isize::MAX as usize {
+        Err(io::Error::other(
+            "capture frame exceeds the slice size limit",
+        ))
+    } else {
+        Ok(length)
+    }
+}
+
 impl Stream {
     pub fn new(device: &Device, timeout: Duration) -> Result<Self> {
         let mut stream = Self {
@@ -309,20 +321,15 @@ impl Stream {
             let error = io::Error::other("capture device returned an invalid buffer index");
             return Err(failed(Op::Dequeue, error, CAPTURING));
         };
-        let length = info.bytesused as usize;
-        let result = if length > mapping.length {
-            Err(io::Error::other("capture frame exceeds its mapped buffer"))
-        } else {
-            // SAFETY: `pointer` maps `mapping.length >= length` readable bytes
-            // (unmapped only by `release`, never called while this runs); the
-            // buffer is dequeued, so the driver does not write it until it is
-            // queued again below, after `copy` (which cannot keep the slice)
-            // returns.
-            Ok(copy(
+        let result = frame_length(info.bytesused as usize, mapping.length).map(|length| {
+            // SAFETY: the checked length fits both the mapping and isize::MAX.
+            // The mapping stays live and dequeued until after `copy` returns,
+            // so the driver cannot write it while the slice is borrowed.
+            copy(
                 unsafe { std::slice::from_raw_parts(mapping.pointer.as_ptr(), length) },
                 &info,
-            ))
-        };
+            )
+        });
         // On a queue error the restart that follows queues every buffer again.
         if let Err(error) = ioctl(Request::Qbuf(&mut buffer(info.index))) {
             return queue_failed(Op::Requeue, error, REQUEUING);

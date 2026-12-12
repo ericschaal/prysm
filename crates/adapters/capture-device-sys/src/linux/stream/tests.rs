@@ -153,6 +153,14 @@ fn a_dequeued_buffer_is_copied_then_queued_again() {
 }
 
 #[test]
+fn frame_length_accepts_the_slice_limit_and_rejects_one_more_byte() {
+    let limit = isize::MAX as usize;
+    let mapped = limit + 1;
+    assert_eq!(frame_length(limit, mapped).unwrap(), limit);
+    assert!(frame_length(limit + 1, mapped).is_err());
+}
+
+#[test]
 fn an_oversized_buffer_is_queued_again_and_an_unknown_one_is_not() {
     let mut mapped = Mapped::new();
     let calls = RefCell::new(Vec::new());
