@@ -121,29 +121,40 @@ export function usePortal(
   // and needs no probe; the stream retries by itself.
   const message =
     error && !stopped && error.kind !== 'busy' ? error.message : null;
-  /** Whether anything answers at `baseUrl`, for the lost `message`. */
-  const [probed, setProbed] = useState<{
+  // One stretch of this runtime's stream being lost with `message`: a
+  // recovery or another portal starts a new one, so an answer for an earlier
+  // stretch never matches.
+  const [episode, setEpisode] = useState<{
+    runtime: Runtime;
     message: string;
+  } | null>(null);
+  if (!runtime || !message) {
+    if (episode) setEpisode(null);
+  } else if (episode?.runtime !== runtime || episode.message !== message)
+    setEpisode({ runtime, message });
+  /** Whether anything answers at `baseUrl`, asked once per `episode`. */
+  const [probed, setProbed] = useState<{
+    episode: NonNullable<typeof episode>;
     reachable: boolean;
   } | null>(null);
   useEffect(() => {
-    if (!message || !baseUrl || !probe) return;
+    if (!episode || !baseUrl || !probe) return;
     let current = true;
     probe(baseUrl).then(
       (reachable) => {
-        if (current) setProbed({ message, reachable });
+        if (current) setProbed({ episode, reachable });
       },
       () => {
-        if (current) setProbed({ message, reachable: false });
+        if (current) setProbed({ episode, reachable: false });
       },
     );
     return () => {
       current = false;
     };
-  }, [message, baseUrl, probe]);
+  }, [episode, baseUrl, probe]);
   let reach: Reach = 'unknown';
   if (refused) reach = 'refused';
-  else if (message && probed?.message === message)
+  else if (episode && probed?.episode === episode)
     reach = probed.reachable ? 'refused' : 'unreachable';
 
   const live = connection?.status === 'connected' ? connection.snapshot : null;
