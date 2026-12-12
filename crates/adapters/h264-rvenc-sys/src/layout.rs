@@ -16,10 +16,19 @@ pub const BITRATE: RangeInclusive<u32> = 64_000..=100_000_000;
 /// Largest access unit accepted from the encoder.
 pub const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 
-/// The DMA buffer pitch for `width`: the next multiple of [`PITCH`].
-#[must_use]
-pub fn pitch(width: u32) -> usize {
-    (width as usize).div_ceil(PITCH) * PITCH
+fn valid_width(width: u32) -> bool {
+    (2..=MAX_WIDTH).contains(&width) && width.is_multiple_of(2)
+}
+
+/// The DMA buffer pitch for `width`, rounded up to a multiple of [`PITCH`].
+///
+/// # Errors
+/// [`Error::Config`] if `width` is odd or outside `2..=MAX_WIDTH`.
+pub fn pitch(width: u32) -> Result<usize, Error> {
+    if !valid_width(width) {
+        return Err(Error::Config("invalid NV12 picture width"));
+    }
+    Ok((width as usize).div_ceil(PITCH) * PITCH)
 }
 
 /// Whether an even `width`x`height` picture, at most
@@ -27,9 +36,8 @@ pub fn pitch(width: u32) -> usize {
 /// [`MAX_WIDTH`].
 pub(crate) fn fits(width: usize, height: usize, stride: usize) -> bool {
     let (max_width, max_height) = (MAX_WIDTH as usize, MAX_HEIGHT as usize);
-    (2..=max_width).contains(&width)
+    u32::try_from(width).is_ok_and(valid_width)
         && (2..=max_height).contains(&height)
-        && width.is_multiple_of(2)
         && height.is_multiple_of(2)
         && (width..=max_width).contains(&stride)
 }
@@ -68,9 +76,25 @@ mod tests {
 
     #[test]
     fn pitch_rounds_up_to_192() {
-        assert_eq!(pitch(320), 384);
-        assert_eq!(pitch(640), 768);
-        assert_eq!(pitch(192), 192);
+        for (width, expected) in [
+            (2, 192),
+            (192, 192),
+            (320, 384),
+            (640, 768),
+            (MAX_WIDTH, 1920),
+        ] {
+            assert_eq!(pitch(width).unwrap(), expected, "width {width}");
+        }
+    }
+
+    #[test]
+    fn pitch_rejects_unsupported_widths() {
+        for width in [0, 1, 319, MAX_WIDTH + 1, MAX_WIDTH + 2, u32::MAX] {
+            assert!(
+                matches!(pitch(width), Err(Error::Config(_))),
+                "width {width}"
+            );
+        }
     }
 
     #[test]

@@ -15,6 +15,7 @@ import { createRoot } from 'react-dom/client';
 import {
   ApplicationError,
   lightingSituation,
+  reconnectDelayMs,
   STALE_MS,
 } from '@prysm/application-client';
 import {
@@ -40,6 +41,7 @@ import {
   sentPreferences,
   shown,
 } from '../packages/tv-ui/preferences';
+import { usePortal } from '../packages/tv-ui/portal-connection';
 import { screenLayout } from '../packages/tv-ui/screen';
 import {
   actionLabels,
@@ -3084,6 +3086,159 @@ test('a Prysm that refuses the TV origin says how to allow it; an unreachable on
   await settle();
   assert.equal(unreadable.text('lighting-status'), message);
   assert.equal(probes, 0);
+});
+
+/** `usePortal`'s diagnosis of the portal at `baseUrl`, with held probes. */
+async function mountReach(t, client) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const dom = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true });
+  Object.assign(globalThis, {
+    window: dom.window,
+    document: dom.window.document,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  });
+  const probes = [];
+  const options = {
+    client: () => client,
+    probe: (url) => new Promise((resolve) => probes.push({ url, resolve })),
+    supported: true,
+  };
+  function Reach({ baseUrl }) {
+    return <p id="reach">{usePortal(baseUrl, options, true).reach}</p>;
+  }
+  const root = createRoot(document.getElementById('root'));
+  t.after(async () => {
+    await act(async () => root.unmount());
+    dom.window.close();
+  });
+  return {
+    probes,
+    reach: () => document.getElementById('reach').textContent,
+    /** Show the portal at `baseUrl`: the first render, then what follows. */
+    async show(baseUrl) {
+      await act(async () => root.render(<Reach baseUrl={baseUrl} />));
+      const first = document.getElementById('reach').textContent;
+      await settle();
+      return first;
+    },
+    async answer(probe, reachable) {
+      await act(async () => probe.resolve(reachable));
+      await settle();
+    },
+  };
+}
+const lostStream = () =>
+  Promise.reject(
+    new ApplicationError({
+      kind: 'unavailable',
+      message: 'Can’t reach Prysm.',
+    }),
+  );
+
+test('a portal’s diagnosis is not carried to another portal with the same error', async (t) => {
+  const [first, second] = [
+    'http://192.168.1.20:8787',
+    'http://192.168.1.30:8787',
+  ];
+  const portal = await mountReach(t, {
+    ...fakeApplicationPort(portals.slim).client,
+    observe: lostStream,
+  });
+  assert.equal(await portal.show(first), 'unknown');
+  assert.deepEqual(
+    portal.probes.map((probe) => probe.url),
+    [first],
+  );
+  await portal.answer(portal.probes[0], true);
+  assert.equal(portal.reach(), 'refused');
+
+  assert.equal(await portal.show(second), 'unknown', 'in the first render');
+  assert.equal(portal.reach(), 'unknown', 'while its probe is pending');
+  assert.equal(portal.probes[1].url, second);
+  await portal.answer(portal.probes[1], false);
+  assert.equal(portal.reach(), 'unreachable');
+
+  // A probe of a portal that was left answers after the next one's.
+  await portal.show(first);
+  await portal.show(second);
+  assert.deepEqual(
+    portal.probes.slice(2).map((probe) => probe.url),
+    [first, second],
+  );
+  await portal.answer(portal.probes[3], false);
+  assert.equal(portal.reach(), 'unreachable');
+  await portal.answer(portal.probes[2], true);
+  assert.equal(portal.reach(), 'unreachable', 'the late answer is ignored');
+});
+
+test('a portal lost again after it recovered is diagnosed afresh', async (t) => {
+  const application = fakeApplicationPort(portals.slim);
+  const { observe } = application.client;
+  const portal = await mountReach(t, application.client);
+  // The stream ends, and each retry is answered with the same network error.
+  const lose = async () => {
+    application.client.observe = lostStream;
+    await act(async () => application.drop());
+    await settle();
+    await act(async () => t.mock.timers.tick(reconnectDelayMs(0)));
+    await settle();
+    return portal.probes.at(-1);
+  };
+  await portal.show('http://192.168.1.20:8787');
+  assert.equal(portal.probes.length, 0, 'connected: nothing to diagnose');
+  await portal.answer(await lose(), true);
+  assert.equal(portal.reach(), 'refused');
+  const probed = portal.probes.length;
+  await act(async () => t.mock.timers.tick(reconnectDelayMs(1)));
+  await settle();
+  assert.equal(portal.reach(), 'refused', 'a failed retry is the same loss');
+  assert.equal(portal.probes.length, probed);
+
+  application.client.observe = observe;
+  await act(async () => t.mock.timers.tick(reconnectDelayMs(2)));
+  await settle();
+  assert.equal(portal.reach(), 'unknown');
+  assert.equal(portal.probes.length, probed, 'recovered: no probe');
+  const again = await lose();
+  assert.notEqual(again, portal.probes[probed - 1]);
+  assert.equal(portal.reach(), 'unknown', 'while the new probe is pending');
+  await portal.answer(again, false);
+  assert.equal(portal.reach(), 'unreachable');
+});
+
+test('the slim app drops the access guide when its address changes to an unreachable Prysm', async (t) => {
+  const probes = [];
+  const tv = await mountTv(t, {
+    block: true,
+    probe: (url) => new Promise((resolve) => probes.push({ url, resolve })),
+    supervisor: {
+      preferences: { prysm_address: 'http://192.168.1.20:8787' },
+    },
+  });
+  const answer = async (address, reachable) => {
+    await act(async () => {
+      for (const probe of probes)
+        if (probe.url.includes(address)) probe.resolve(reachable);
+    });
+    await settle();
+  };
+  const unreachable =
+    'Can’t reach Prysm at the saved address. Check that it’s running.';
+  await answer('192.168.1.20', true);
+  assert.equal(
+    tv.text('lighting-status'),
+    'Prysm doesn’t take commands from the TV. The TV guide shows how to allow it.',
+  );
+  await tv.click('prysm-address');
+  await tv.type('prysm-address-input', '192.168.1.30');
+  await tv.submit('prysm-address-input');
+  assert(
+    probes.some((probe) => probe.url.includes('192.168.1.30')),
+    'the new address is probed',
+  );
+  assert.equal(tv.text('lighting-status'), unreachable, 'probe pending');
+  await answer('192.168.1.30', false);
+  assert.equal(tv.text('lighting-status'), unreachable);
 });
 
 test('a remote Prysm without Remote capture is explained; an old browser gets the portal address', async (t) => {
