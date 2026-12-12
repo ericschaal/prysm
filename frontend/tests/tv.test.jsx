@@ -4104,3 +4104,94 @@ test('the pattern stream appends the requested pattern in sequence mode and stop
   t.mock.timers.tick(STALL_MS + 200);
   assert.equal(failures, 1);
 });
+
+test('malformed bracketed address stays in the form without a save', async (t) => {
+  const tv = await mountTv(t);
+  await tv.click('primary');
+  await tv.type('prysm-address-input', '[abcd]');
+  await tv.click('prysm-address-input-apply');
+  assert.ok(tv.el('modal'), 'address form remains open');
+  assert.equal(tv.el('prysm-address-input').value, '[abcd]');
+  assert.equal(
+    tv.el('prysm-address-input').getAttribute('aria-invalid'),
+    'true',
+  );
+  assert.match(
+    tv.text('prysm-address-input-error'),
+    /doesn’t look like an address/,
+  );
+  assert(!tv.supervisor.calls.some((call) => call.method === 'setPreferences'));
+});
+
+test('bracketed addresses agree with the service parser', () => {
+  const cases = JSON.parse(
+    readFileSync(
+      '../crates/engine/webos-link/tests/fixtures/bracketed-addresses.json',
+      'utf8',
+    ),
+  );
+  for (const [address, valid] of cases) {
+    const result = prysmAddress(address);
+    if (valid) assert.deepEqual(result, { value: address });
+    else assert('error' in result, address);
+  }
+});
+
+test('a refused address can be corrected in the same form', async (t) => {
+  const tv = await mountTv(t);
+  await tv.click('primary');
+  tv.supervisor.failNext('setPreferences', 'service refused');
+  await tv.type('prysm-address-input', ' example.local ');
+  const apply = tv.el('prysm-address-input-apply');
+  apply.focus();
+  tv.supervisor.hold();
+  await tv.click(apply.id);
+  assert.equal(apply.disabled, false);
+  assert.equal(apply.getAttribute('aria-disabled'), 'true');
+  await act(async () => tv.supervisor.release());
+  await settle();
+  assert.equal(tv.focus(), apply.id);
+  assert.equal(tv.text('dialog-back'), 'Cancel');
+  assert.equal(tv.el('prysm-address-input').value, ' example.local ');
+  assert.equal(
+    tv.el('prysm-address-input').hasAttribute('aria-invalid'),
+    false,
+  );
+  assert.match(
+    tv.text('prysm-address-input-error'),
+    /Couldn’t save.*Try again/,
+  );
+  await tv.type('prysm-address-input', 'other.local');
+  await tv.submit('prysm-address-input');
+  assert(!tv.el('modal'));
+  assert.equal(
+    tv.supervisor.state().preferences.prysm_address,
+    'http://other.local:8787',
+  );
+});
+
+test('a delayed save belongs to the form that submitted it', async (t) => {
+  const tv = await mountTv(t);
+  await tv.click('primary');
+  tv.supervisor.hold();
+  await tv.type('prysm-address-input', 'example.local');
+  await tv.submit('prysm-address-input');
+  await tv.submit('prysm-address-input');
+  assert.equal(tv.text('dialog-back'), 'Close');
+  assert.match(tv.el('modal').textContent, /saving will continue/i);
+  await tv.click('dialog-back');
+  await tv.click('prysm-address');
+  await tv.type('prysm-address-input', 'replacement.local');
+  await act(async () => tv.supervisor.release());
+  await settle();
+  assert.equal(tv.el('prysm-address-input').value, 'replacement.local');
+  assert.equal(
+    tv.supervisor.calls.filter((call) => call.method === 'setPreferences')
+      .length,
+    1,
+  );
+  await tv.type('prysm-address-input', '');
+  await tv.submit('prysm-address-input');
+  assert(!tv.el('modal'));
+  assert.equal(tv.supervisor.state().preferences.prysm_address, undefined);
+});
