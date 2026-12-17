@@ -13,7 +13,7 @@
 # The bundle is plain JS/CSS, so it is built once on the build machine's own
 # platform. Generated contracts are checked in and CI checks them and the
 # types, so this stage only bundles and needs no Rust.
-FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS frontend
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS frontend
 WORKDIR /src/frontend
 COPY frontend/ ./
 RUN --mount=type=cache,target=/root/.npm \
