@@ -13,14 +13,14 @@
 # The bundle is plain JS/CSS, so it is built once on the build machine's own
 # platform. Generated contracts are checked in and CI checks them and the
 # types, so this stage only bundles and needs no Rust.
-FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS frontend
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS frontend
 WORKDIR /src/frontend
 COPY frontend/ ./
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --no-audit --no-fund \
     && npm run bundle
 
-FROM rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS build
+FROM rust:1.100.1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d AS build
 # prysm-capture-device-sys -> v4l2-sys-mit generates its bindings with bindgen.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends clang libclang-dev \
@@ -51,7 +51,7 @@ ARG TARGETARCH
 COPY --from=build /out/prysm-headless /prysm-headless-linux-${TARGETARCH}
 COPY --from=deb /deb/ /
 
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS runtime
 # No FFmpeg: the "file" source needs FFmpeg 9+, which Debian does not ship;
 # like the shipping image, this one offers the "device" and "remote" sources.
 # User 10001 is in "video" (GID 44 here) for --device /dev/videoN; add the
